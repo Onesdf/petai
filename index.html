@@ -567,7 +567,7 @@ a{color:var(--purple);text-decoration:none}
       <a href="#/about" data-nav="about"><span class="dot"></span>关于平台</a>
     </nav>
     <div class="side-foot">
-      <span style="color:var(--ink3)">v1.0.18</span>
+      <span style="color:var(--ink3)">v1.0.19</span>
     </div>
   </aside>
   <div class="main">
@@ -1089,6 +1089,14 @@ a{color:var(--purple);text-decoration:none}
         if (host) betFly(host, st.mySeat, potMid - potBefore);
       }
       st.step(220); // 玩家出手后稍停一下再轮到电脑
+    },
+    /** 联机房主：客人接手电脑位后把座位名换成他自己的名字（视图里立刻生效） */
+    renameRemote(seat, nm) {
+      const st = Table.current;
+      if (!st || st.dead || st.mirror || !st.g.rename) return false;
+      if (st.g.rename(seat, nm) === false) return false;
+      st.sync();
+      return true;
     },
     /** 联机房主：把某个远程座位的动作落地，然后继续推进 */
     remoteAct(seat, a) {
@@ -1696,11 +1704,11 @@ a{color:var(--purple);text-decoration:none}
       const s = Online.session;
       if (!s || s.mode !== 'client' || !s._mq || !s._mq.open) { PK.toast('还没连上房主'); return false; }
       if (s.seat == null) { PK.toast('座位还没分配'); return false; }
-      // 同一手只发一次：等房主确认（别人轮次）后才解锁，避免连点把动作重复送上桌
+      // 同一手只发一次，防止连点把动作重复送上桌；这层锁只是防重复，不是等房主「批准」
       if (m === 'act') {
-        if (s.pendingAct) { PK.toast('已出手，等房主确认'); return false; }
+        if (s.pendingAct) return false;
         s.pendingAct = true;
-        setTimeout(() => { s.pendingAct = false; }, 4000);   // 兜底，防止一直锁着
+        setTimeout(() => { s.pendingAct = false; }, 1200);
       }
       s._mq.pub(topic(s.room, 'h'), wrap(s.room, Object.assign({ t: m, pid: s.pid }, o || {})));
       return true;
@@ -1754,11 +1762,16 @@ a{color:var(--purple);text-decoration:none}
       }
       if (p) {
         p.seen = Date.now();
+        // 名字以客人这次输入为准（改名 / 换设备后名字变了都能同步）
+        if (nm && p.name !== nm) p.name = nm;
         reply({
           t: 'welcome', seat: p.seat, game: s.gameId, players: s.players,
           roster: s.rosterList(), resumed: true, started: !!s.started
         });
-        if (s.st && s.started) Online.publishState(s.st, s);
+        if (s.st && s.started) {
+          if (nm) PK.Table.renameRemote(p.seat, nm);
+          Online.publishState(s.st, s);
+        }
         Online.publishRoom(s);
         return;
       }
@@ -1772,6 +1785,7 @@ a{color:var(--purple);text-decoration:none}
       if (s.cbs.onRoom) s.cbs.onRoom(s);
       if (s.st && s.started) {
         if (s.st.remote) s.st.remote.add(seat);
+        PK.Table.renameRemote(seat, nm || ('玩家 ' + seat));
         if (s.st.pushLog) s.st.pushLog((nm || ('玩家 ' + seat)) + ' 进桌，接了 ' + seat + ' 号位');
         Online.publishState(s.st, s);
       }
@@ -1788,6 +1802,7 @@ a{color:var(--purple);text-decoration:none}
       s.roster = s.roster.filter(r => r !== p);
       if (s.st && s.remote) {
         s.remote.delete(p.seat);                   // 交给电脑代打，牌局不停
+        PK.Table.renameRemote(p.seat, '电脑 ' + (p.seat + 1));
         if (s.st.pushLog) s.st.pushLog(p.name + ' 离开，由电脑代打');
         s.st.sync();
       } else {
@@ -2527,6 +2542,12 @@ a{color:var(--purple);text-decoration:none}
     g.genBeats = lastP => genBeats(st.hands[0], lastP, R);
     g.decompose = h => decompose(h || st.hands[0], R);
     g.analyze = ids => analyzeAll(ids, R);
+    // 联机：客人中途接手电脑位时，把座位名换成他自己输入的名字
+    g.rename = function (seat, nm) {
+      if (seat == null || !nm) return false;
+      if (st.seats && st.seats[seat]) st.seats[seat].name = String(nm).slice(0, 8);
+      return true;
+    };
     return g;
   }
 
@@ -3064,6 +3085,12 @@ a{color:var(--purple);text-decoration:none}
         };
       }
     };
+    // 联机：客人中途接手电脑位时，把座位名换成他自己输入的名字
+    g.rename = function (seat, nm) {
+      if (seat == null || !nm) return false;
+      if (st.players && st.players[seat]) st.players[seat].name = String(nm).slice(0, 8);
+      return true;
+    };
     g.newHand = function () {
       // 换庄按牌桌规则：轮换 / 赢家坐庄 / 赢家连庄最多 N 局
       const r = opts.rules || {};
@@ -3441,6 +3468,12 @@ a{color:var(--purple);text-decoration:none}
         };
       }
     };
+    // 联机：客人中途接手电脑位时，把座位名换成他自己输入的名字
+    g.rename = function (seat, nm) {
+      if (seat == null || !nm) return false;
+      if (st.players && st.players[seat]) st.players[seat].name = String(nm).slice(0, 8);
+      return true;
+    };
     g.newHand = function () { st.round++; deal(); return true; };
     return g;
   }
@@ -3784,6 +3817,12 @@ a{color:var(--purple);text-decoration:none}
     }
 
     g.newHand = function () { st.round++; deal(); return true; };
+    // 联机：客人中途接手电脑位时，把座位名换成他自己输入的名字
+    g.rename = function (seat, nm) {
+      if (seat == null || !nm) return false;
+      if (st.players && st.players[seat]) st.players[seat].name = String(nm).slice(0, 8);
+      return true;
+    };
     g.cardPoints = cardPoints;
     deal();
     return g;
@@ -4040,6 +4079,12 @@ a{color:var(--purple);text-decoration:none}
       return true;
     }
     g.newHand = function () { st.round++; deal(false); return true; };
+    // 联机：客人中途接手电脑位时，把座位名换成他自己输入的名字
+    g.rename = function (seat, nm) {
+      if (seat == null || !nm) return false;
+      if (st.players && st.players[seat]) st.players[seat].name = String(nm).slice(0, 8);
+      return true;
+    };
     return g;
   }
 
@@ -4304,6 +4349,12 @@ a{color:var(--purple);text-decoration:none}
       return true;
     }
     g.newHand = function () { st.round++; st.stage = 'bet'; st.msg = '请下注'; return true; };
+    // 联机：客人中途接手电脑位时，把座位名换成他自己输入的名字
+    g.rename = function (seat, nm) {
+      if (seat == null || !nm) return false;
+      if (st.players && st.players[seat]) st.players[seat].name = String(nm).slice(0, 8);
+      return true;
+    };
     st.stage = 'bet';
     st.msg = '请选择下注额后开始';
     newShoe();
@@ -4989,7 +5040,7 @@ a{color:var(--purple);text-decoration:none}
   const PLATFORM = {
     name: '牌桌',
     sub: '同事牌局平台',
-    version: '1.0.18'
+    version: '1.0.19'
   };
 
   function setTop(title, sub) {
@@ -5300,7 +5351,8 @@ a{color:var(--purple);text-decoration:none}
 
       '<h3 style="font-size:13.5px;margin:18px 0 7px;padding-left:9px;border-left:3px solid var(--gold2)">更新记录</h3>' +
       '<div style="font-size:12.5px;color:var(--ink2);line-height:1.95">' +
-      '<div><b>1.0.18</b> · 2026-12-29 · 张友轩<br>首页去掉「中午一局，认识一个人」以及下面的整段介绍，只留三格数字（可玩牌局、规则条目、已上线）；各页标题下的副文案、卡片里的长句、平台能力的说明一并压短，程序库的「使用说明」整段删掉，关于平台只留版本号、已知限制与更新记录，联机页的「怎么运转」缩成一句（房主页面跑牌局，关掉即结束；中继只做混淆，不是加密）。牌桌顶部四条规则条只显示当前档位名，不再挂整句解释；侧栏底部只留版本号。删掉文案后各页仍能正常渲染，无报错。</div>' +
+      '<div><b>1.0.19</b> · 2026-12-29 · 张友轩<br>修「客人接手电脑位后，座位上仍显示『电脑 2』这类电脑名」：房主的牌局引擎原来没有改座位名的接口，客人进桌只登记了座位号，名字留在开局时的电脑名上。现在德州、炸金花、斗地主/跑得快系、掼蛋、红心/拱猪、牛牛、二十一点各引擎都开了改座名接口，客人一进桌（含中途从电脑手里接位、改名后重进）房主立即把该座位名替换成客人自己输入的名字并推新视图，客人离桌再换回电脑名。同时去掉「已出手，等房主确认」这句话：出手只做 1.2 秒防连点锁，不是等人放行；出牌次序完全由引擎按座位轮次推进（房主只有一张牌桌，没有指定下家的入口），客人端的「轮到你」也只认引擎给的当前行动座位。新增座位名同步单测，12 套单测全过，端到端联机 11 项全过。</div>' +
+      '<div style="margin-top:8px"><b>1.0.18</b> · 2026-12-29 · 张友轩<br>首页去掉「中午一局，认识一个人」以及下面的整段介绍，只留三格数字（可玩牌局、规则条目、已上线）；各页标题下的副文案、卡片里的长句、平台能力的说明一并压短，程序库的「使用说明」整段删掉，关于平台只留版本号、已知限制与更新记录，联机页的「怎么运转」缩成一句（房主页面跑牌局，关掉即结束；中继只做混淆，不是加密）。牌桌顶部四条规则条只显示当前档位名，不再挂整句解释；侧栏底部只留版本号。删掉文案后各页仍能正常渲染，无报错。</div>' +
       '<div style="margin-top:8px"><b>1.0.17</b> · 2026-12-29 · 张友轩<br>修「客人点了跟注/加注，只弹一句『已出手，等房主确认』，然后整手卡到读秒归零」：客人出手时把动作对象平铺进了报文顶层，房主那边读的是动作字段，拿到的是空值，落桌函数直接返回失败，于是动作被静默丢掉——客人以为出手了，房主当作没收到。现在客人把动作放进动作字段再发；房主同时兼容旧版平铺报文，并在拒绝时把原因回给客人（「还没轮到你」「房主没接住这一步」），客人收到回绝立刻解锁、可以马上重试，不再一等就是 4 秒或等到读秒归零。新增 13 条联机出手单测（报文形状过中继后仍完整、跟注真的落地并交出轮次、旧报文兼容、乱出手有回绝、空动作不崩房主、房主落地后必推新视图）；浏览器端真中继实测：客人轮到时点「跟注 20」，0.72 秒内被房主接住，牌桌消息显示跟注、本轮投注 20、下一位开始行动，不再卡住。</div>' +
       '<div style="margin-top:8px"><b>1.0.16</b> · 2026-12-29 · 张友轩<br>修「复制邀请」复制出来是一串打不开的本地地址：邀请链接是拿当前页面地址拼的，本机双击 html 打开时那就是 file:///C:/…/%E6%89%91%E5%85%8B%E5%B9%B3%E5%8F%B0.html#/online/xxxx，中文被百分号编码成一长串，同事打不开。现在按运行位置取地址——本地文件运行时一律给线上地址 https://onesdf.github.io/petai/#/online/房间码，从线上页面运行时给当前站点地址；房间卡里新增一行可直接点开的「邀请链接」，复制被浏览器拦住也能手动选中或长按复制，本地运行时该行会注明「这里给的是线上地址」。牌桌顶部联机条的「复制邀请」同步改成同一套逻辑。</div>' +
       '<div style="margin-top:8px"><b>1.0.15</b> · 2026-12-29 · 张友轩<br>修「联机点进房看到在线人数、但牌桌一片空白」：客人进桌时先渲染了一次空视图，11 款玩法的渲染器都要读视图里的 seats / trick / hand / dealer 等数组，空视图下这些字段是 undefined，读 .SB、.length、.map、.name 当场抛错，整块牌桌区域一个字符都没写进去，所以只剩联机条和四条规则条。现在三处一起收口：客人端视图统一补齐缺失数组；客人刚跳进牌桌、房主第一份视图还没到时先显示「正在进入牌桌 · 等待房主同步牌局」，不再渲染半成品桌面；斗地主系与红心、二十一点、牛牛的少量取值补上空值兜底。另外入座重发从 6 次放宽到 12 次（约 18 秒），公网中继握手慢时不会过早报「房主没回应」。逐个玩法用真实中继 + 客人 UI 复测，德州、斗地主、掼蛋、红心、牛牛、炸金花、二十一点进局均零报错、牌桌正常出座出牌。</div>' +
