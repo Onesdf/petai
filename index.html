@@ -531,6 +531,11 @@ a{color:var(--purple);text-decoration:none}
 .rm-label{font-size:11.5px;color:var(--ink3);letter-spacing:.5px}
 .rm-code{font-family:"Times New Roman",serif;font-size:26px;letter-spacing:6px;color:var(--ink);line-height:1.1}
 .rm-sub{font-size:12px;color:var(--ink2);margin-top:6px}
+.rm-link{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:7px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:#fbfaff;font-size:12px}
+.rm-link .rl-k{color:var(--ink3);flex:none}
+.rm-link a{color:#4b2f8f;word-break:break-all;text-decoration:none;border-bottom:1px solid #d9cff3}
+.rm-link a:hover{color:#2f1c5e;border-bottom-color:#4b2f8f}
+.rm-link .rl-tip{color:var(--ink3);font-size:11.5px;flex-basis:100%}
 .rm-seats{display:flex;flex-wrap:wrap;gap:8px;margin-top:11px}
 .rm-seat{display:flex;align-items:center;gap:7px;background:#fff;border:1px solid var(--line);border-radius:9px;padding:6px 10px;font-size:12.5px}
 .rm-seat.you{border-color:var(--gold-line);background:var(--gold-soft)}
@@ -564,7 +569,7 @@ a{color:var(--purple);text-decoration:none}
     <div class="side-foot">
       <b>11 款牌局 · 26 类规则</b><br>
       联机、人机、同机都在一个文件里<br>
-      <span style="color:var(--ink3)">v1.0.15</span>
+      <span style="color:var(--ink3)">v1.0.16</span>
     </div>
   </aside>
   <div class="main">
@@ -4983,7 +4988,7 @@ a{color:var(--purple);text-decoration:none}
   const PLATFORM = {
     name: '牌桌',
     sub: '同事牌局平台',
-    version: '1.0.15'
+    version: '1.0.16'
   };
 
   function setTop(title, sub) {
@@ -5329,7 +5334,8 @@ a{color:var(--purple);text-decoration:none}
 
       '<h3 style="font-size:13.5px;margin:18px 0 7px;padding-left:9px;border-left:3px solid var(--gold2)">更新记录</h3>' +
       '<div style="font-size:12.5px;color:var(--ink2);line-height:1.95">' +
-      '<div><b>1.0.15</b> · 2026-12-29 · 张友轩<br>修「联机点进房看到在线人数、但牌桌一片空白」：客人进桌时先渲染了一次空视图，11 款玩法的渲染器都要读视图里的 seats / trick / hand / dealer 等数组，空视图下这些字段是 undefined，读 .SB、.length、.map、.name 当场抛错，整块牌桌区域一个字符都没写进去，所以只剩联机条和四条规则条。现在三处一起收口：客人端视图统一补齐缺失数组；客人刚跳进牌桌、房主第一份视图还没到时先显示「正在进入牌桌 · 等待房主同步牌局」，不再渲染半成品桌面；斗地主系与红心、二十一点、牛牛的少量取值补上空值兜底。另外入座重发从 6 次放宽到 12 次（约 18 秒），公网中继握手慢时不会过早报「房主没回应」。逐个玩法用真实中继 + 客人 UI 复测，德州、斗地主、掼蛋、红心、牛牛、炸金花、二十一点进局均零报错、牌桌正常出座出牌。</div>' +
+      '<div><b>1.0.16</b> · 2026-12-29 · 张友轩<br>修「复制邀请」复制出来是一串打不开的本地地址：邀请链接是拿当前页面地址拼的，本机双击 html 打开时那就是 file:///C:/…/%E6%89%91%E5%85%8B%E5%B9%B3%E5%8F%B0.html#/online/xxxx，中文被百分号编码成一长串，同事打不开。现在按运行位置取地址——本地文件运行时一律给线上地址 https://onesdf.github.io/petai/#/online/房间码，从线上页面运行时给当前站点地址；房间卡里新增一行可直接点开的「邀请链接」，复制被浏览器拦住也能手动选中或长按复制，本地运行时该行会注明「这里给的是线上地址」。牌桌顶部联机条的「复制邀请」同步改成同一套逻辑。</div>' +
+      '<div style="margin-top:8px"><b>1.0.15</b> · 2026-12-29 · 张友轩<br>修「联机点进房看到在线人数、但牌桌一片空白」：客人进桌时先渲染了一次空视图，11 款玩法的渲染器都要读视图里的 seats / trick / hand / dealer 等数组，空视图下这些字段是 undefined，读 .SB、.length、.map、.name 当场抛错，整块牌桌区域一个字符都没写进去，所以只剩联机条和四条规则条。现在三处一起收口：客人端视图统一补齐缺失数组；客人刚跳进牌桌、房主第一份视图还没到时先显示「正在进入牌桌 · 等待房主同步牌局」，不再渲染半成品桌面；斗地主系与红心、二十一点、牛牛的少量取值补上空值兜底。另外入座重发从 6 次放宽到 12 次（约 18 秒），公网中继握手慢时不会过早报「房主没回应」。逐个玩法用真实中继 + 客人 UI 复测，德州、斗地主、掼蛋、红心、牛牛、炸金花、二十一点进局均零报错、牌桌正常出座出牌。</div>' +
       '<div style="margin-top:8px"><b>1.0.14</b> · 2026-12-29 · 张友轩<br>两件事。一是每轮读秒：轮到你时牌桌顶部出现「轮到你 · 读秒 N 秒」，新增「读秒」条可切 15 / 20（默认）/ 30 秒 / 不限时，按设备记住、立即生效。读到 0 自动收场——德州与炸金花判弃牌，二十一点自动停牌，牛牛押最小注，斗地主系先试「不要」（不能不要时打最小的合法牌），红心与拱猪打一张最小的合法牌；联机时房主端统一计时，远端座位超时也照样判，日志里写明「超时，判弃牌」。二是修联机进房：以前房主已经点了开始牌局、客人还在等分配座位，就会被「这一局已经开始了」挡回来，页面一直停在加入页；现在开局后也能进，直接接一个电脑的位置、立刻收到自己那份牌面。同一个名字换设备或连点两次「加入房间」不会再占第二个座位，老座位自动让给新连接；客人页面在房主开局后会自己切到牌桌，不用手动刷新。</div>' +
       '<div><b>1.0.13</b> · 2026-12-29 · 张友轩<br>联机：不同设备同时打一桌。房主开房（选玩法与人数）得到 5 位房间码，同事填入即入座；房主设备跑牌局引擎，其余设备只按自己那份视图渲染、把动作回传房主，牌面按座位分发，别人看不到你的底牌。传输层为单文件手搓的最小 MQTT 3.1.1 客户端，走 broker.emqx.io 的 WebSocket 端口，不需要自建服务器；断线自动重连并回原座，房主掉线客人等待恢复，客人掉线由电脑代打，轮到某人 60 秒不出手也自动代打。11 款玩法全部可联机，德州与炸金花人数可选 2–6 / 3–6，其余按固定座位。进联机页自动预热中继连接，点「创建房间」约 1.5 秒出房间码，不必干等握手；进房即测一次往返时延。</div>' +
       '<div style="margin-top:8px"><b>1.0.12</b> · 2026-12-28 · 张友轩<br>拉长牌局节奏：以前电脑是一次性把整条街的 AI 动作瞬间走完，看起来像跳帧。现在电脑一拍只出一手，下一拍按「出牌节奏」延时——开局先等发牌动画落定 0.56 秒，玩家出手后 0.22 秒再轮到电脑。牌桌顶部新增「出牌节奏」条，可切换快（0.42 秒）、正常（0.9 秒，默认）、慢（1.5 秒），按设备记住、下一步生效；德州与其余 10 款玩法共用同一节奏。</div>' +
@@ -5536,6 +5542,9 @@ a{color:var(--purple);text-decoration:none}
       '<button class="btn sm ghost" id="rm-leave">离开房间</button></div>' +
       '<div class="rm-sub">' + (host ? '你在坐庄（房主设备跑牌局，页面别关）' : '房主开桌后自动进入牌桌') +
       ' · ' + U.esc((Games[s.gameId] || {}).name || s.gameId) + ' · ' + s.players + ' 人桌</div>' +
+      '<div class="rm-link"><span class="rl-k">邀请链接</span>' +
+      '<a href="' + U.esc(inviteURL(s.room)) + '" target="_blank" rel="noreferrer">' + U.esc(inviteURL(s.room)) + '</a>' +
+      (isLocalFile() ? '<span class="rl-tip">本机以文件方式打开，这里给的是线上地址</span>' : '') + '</div>' +
       '<div class="rm-seats">' + roomSeatHTML(s) + '</div>' +
       (canStart ? '<div class="rm-foot"><button class="btn primary" id="rm-start">开始牌局</button>' +
         '<span class="muted">人不够时空位由电脑补上，可以随时开</span></div>' : '') +
@@ -5563,8 +5572,9 @@ a{color:var(--purple);text-decoration:none}
     if (!s) return;
     const cp = document.querySelector('#rm-copy');
     if (cp) cp.onclick = () => {
-      const base = location.href.split('#')[0];
-      copyText(base + '#/online/' + s.room, '邀请链接已复制，发给同事就能进同一间房');
+      copyText(inviteURL(s.room), isLocalFile()
+        ? '已复制线上邀请链接，同事用浏览器打开就能进同一间房'
+        : '邀请链接已复制，发给同事就能进同一间房');
     };
     const cc = document.querySelector('#rm-code-copy');
     if (cc) cc.onclick = () => copyText(s.room, '房间码已复制：' + s.room);
@@ -5582,8 +5592,16 @@ a{color:var(--purple);text-decoration:none}
     };
   }
 
-  function copyText(txt, ok) {
-    const done = () => PK.toast(ok);
+  // 邀请链接：本机双击打开时 location 是 file:///C:/.../%E6%89%91...html，
+  // 这种地址别人打不开（也是编码成一长串 %E6 的原因），所以本地运行时统一给线上地址
+  const PUBLIC_BASE = 'https://onesdf.github.io/petai/';
+  function onlineBase() {
+    return /^https?:$/.test(location.protocol) ? location.href.split('#')[0] : PUBLIC_BASE;
+  }
+  function inviteURL(code) { return onlineBase() + '#/online/' + code; }
+  function isLocalFile() { return !/^https?:$/.test(location.protocol); }
+
+  function copyText(txt, ok) {    const done = () => PK.toast(ok);
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(txt).then(done, () => { fallbackCopy(txt); done(); });
     } else { fallbackCopy(txt); done(); }
@@ -5755,7 +5773,7 @@ a{color:var(--purple);text-decoration:none}
       '<button class="btn sm" id="nb-copy">复制邀请</button>' +
       '<button class="btn sm ghost" id="nb-out">离开</button>';
     const cp = bar.querySelector('#nb-copy');
-    if (cp) cp.onclick = () => copyText(location.href.split('#')[0] + '#/online/' + s.room, '邀请链接已复制');
+    if (cp) cp.onclick = () => copyText(inviteURL(s.room), isLocalFile() ? '已复制线上邀请链接' : '邀请链接已复制');
     const out = bar.querySelector('#nb-out');
     if (out) out.onclick = () => {
       PK.Online.leave();
