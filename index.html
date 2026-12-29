@@ -550,6 +550,92 @@ a{color:var(--purple);text-decoration:none}
   .rm-code{font-size:22px;letter-spacing:4px}
 }
 
+/* ===== 手机竖屏：整屏一屏装下牌桌 ===== */
+@media (max-width:760px){
+  html,body{height:100%}
+  body{font-size:13px}
+  #app{flex-direction:column;height:100dvh;min-height:0;overflow:hidden}
+  .side{
+    width:100%;flex:0 0 auto;height:auto;position:static;flex-direction:row;align-items:center;
+    gap:4px;padding:6px 10px;border-right:none;border-bottom:1px solid var(--line);overflow-x:auto;
+    overflow-y:hidden;-webkit-overflow-scrolling:touch;
+  }
+  .brand{padding:0 6px 0 0;gap:6px}
+  .brand-mark{width:22px;height:22px;border-radius:6px;font-size:10px}
+  .brand-txt{display:none}
+  .nav{flex-direction:row;gap:2px}
+  .nav a{white-space:nowrap;padding:5px 8px;font-size:12.5px;gap:5px;border-radius:7px}
+  .side-foot{display:none}
+  .main{flex:1;min-height:0;display:flex;flex-direction:column}
+  .top{height:42px;flex:0 0 42px;padding:0 10px;gap:8px}
+  .top h1{font-size:14px}
+  .top .sub{display:none}
+  .top .right .pill{font-size:10px;padding:2px 7px}
+  .view{flex:1;min-height:0;padding:8px;max-width:none;display:flex;flex-direction:column}
+  /* 非牌桌页面照常上下滚，牌桌页面锁在一屏里 */
+  .view.scroll{overflow-y:auto;-webkit-overflow-scrolling:touch}
+
+  /* 牌桌：座位两列、中间区自适应、手牌与操作贴底 */
+  #table-host{flex:1;min-height:0;display:flex;flex-direction:column}
+  .table-wrap{grid-template-columns:1fr;grid-template-rows:1fr;align-items:stretch;gap:6px;flex:1;min-height:0}
+  .felt{min-height:0;flex:1;padding:6px 6px 4px;gap:4px;overflow:hidden}
+  .seats{gap:5px;flex:0 0 auto}
+  .seat{min-width:0;flex:1 1 calc(50% - 3px);padding:4px 7px;border-radius:8px}
+  .seat .who{font-size:11px;gap:4px}
+  .seat .cnt{font-size:10px;gap:5px}
+  .seat .minibacks{display:none}
+  .seat .badge{font-size:9px;padding:0 4px}
+  .me-seat{margin-bottom:4px}
+  .me-seat .seat{flex:1 1 auto;padding:4px 8px}
+  .me-seat .seat .cnt{gap:6px}
+  .center{min-height:0;flex:1 1 auto;padding:2px;gap:4px;overflow:hidden}
+  .center .label{font-size:10px;letter-spacing:.2px}
+  .center .label .chips{display:none}
+  .board-row{min-height:0;gap:3px}
+  .board-row .card{width:40px;height:56px}
+  .board-row .card .rk{font-size:14px}
+  .play-area{min-height:0}
+  .msg{font-size:11.5px;min-height:0;line-height:1.45}
+  .showdown{gap:8px}
+  .sd-col{min-width:60px}
+  .sd-name{font-size:11px}
+  .sd-cards .card{width:34px;height:48px}
+
+  .hand-zone{padding-top:5px;margin-top:auto;flex:0 0 auto;border-top:1px solid var(--line)}
+  .hand-bar{gap:5px;margin-bottom:4px;flex-wrap:nowrap;overflow:hidden}
+  .hand-bar .pill{font-size:10px;padding:2px 7px}
+  .hand{flex-wrap:nowrap;min-height:0;padding:0;overflow:visible;align-items:flex-end}
+  .hand .card{width:38px;height:54px}
+  .hand .card .rk{font-size:13.5px}
+  .hand .card .su{width:13px;height:13px}
+  .hand .card .mini{font-size:8px}
+  .hand .card.sel{transform:translateY(-10px)}
+  .acts{gap:5px;flex-wrap:nowrap;align-items:center;padding:4px 0 max(2px,env(safe-area-inset-bottom))}
+  .acts .btn{padding:6px 8px;font-size:12px;border-radius:7px;flex:1 1 0;min-width:0;white-space:nowrap}
+  .acts .sp{flex:0 0 0}
+  .acts input[type=number]{width:64px !important;padding:5px 6px !important;font-size:12px;flex:0 0 auto}
+  .acts .muted{display:none}
+  .side-panel{display:none}
+  .rule-bar{padding:5px 9px;margin-bottom:6px}
+  .rule-bar .rb-k{font-size:10.5px}
+  .rule-bar .rb-v{font-size:12px}
+  .rule-bar .rb-b{font-size:10.5px;padding:2px 7px}
+  .turn-strip.on{font-size:11.5px;padding:4px 9px}
+
+  /* 大厅 / 程序库 / 规则 / 关于：单列紧凑 */
+  .grid{grid-template-columns:1fr;gap:10px}
+  .gcard{padding:12px 13px}
+  .gcard p{min-height:0}
+  .stat b{font-size:19px}
+  .panel{overflow-x:auto}
+  .tbl{font-size:12px}
+  .tbl th,.tbl td{padding:7px 9px}
+  .drop{padding:18px}
+  .online-forms{gap:10px}
+  .net-note{font-size:11.5px;padding:10px 11px}
+  .rm-code{font-size:20px;letter-spacing:3px}
+}
+
 </style>
 </head>
 <body>
@@ -567,7 +653,7 @@ a{color:var(--purple);text-decoration:none}
       <a href="#/about" data-nav="about"><span class="dot"></span>关于平台</a>
     </nav>
     <div class="side-foot">
-      <span style="color:var(--ink3)">v1.0.20</span>
+      <span style="color:var(--ink3)">v1.0.21</span>
     </div>
   </aside>
   <div class="main">
@@ -803,6 +889,8 @@ a{color:var(--purple);text-decoration:none}
       const view = $('#view');
       if (Table.current) Table.destroy();
       view.innerHTML = '';
+      // 手机竖屏：牌桌锁在一屏里，其余页面内部滚动
+      view.classList.toggle('scroll', cur !== 'table');
       fn(view, path.slice(1), raw);
       window.scrollTo(0, 0);
     }
@@ -1250,6 +1338,8 @@ a{color:var(--purple);text-decoration:none}
       bar.appendChild(meSeat);
       hz.insertBefore(bar, hz.firstChild);
     }
+    // 手机竖屏：手牌按张数和可用宽度压叠，保证整手牌一行放下、按钮不被挤出屏幕
+    fitHand(host);
     // 底池变大 = 刚有人下注，把筹码从那个座位飞到池子里
     if (v && typeof v.pot === 'number') {
       if (st._pot != null && v.pot > st._pot && v.lastSeat != null && !v.result) {
@@ -1260,6 +1350,34 @@ a{color:var(--purple);text-decoration:none}
   }
 
   /* ---------- 公共小部件 ---------- */
+  /** 手机竖屏的手牌压缩：按容器宽度和牌数算叠距；牌太多（掼蛋 27 张）拆成两行，仍然一屏装下 */
+  function fitHand(host) {
+    if (window.innerWidth > 760) {
+      host.querySelectorAll('.hand > .card').forEach(c => { c.style.marginRight = ''; });
+      return;
+    }
+    host.querySelectorAll('.hand').forEach(hand => {
+      const cards = Array.from(hand.children).filter(c => c.classList && c.classList.contains('card'));
+      if (cards.length < 2) return;
+      const avail = hand.clientWidth || 320;
+      const w = cards[0].offsetWidth || 38;
+      let per = cards.length;
+      let step = (avail - w) / Math.max(1, per - 1);
+      // 单行叠得太紧（每张露不出 18px）就拆两行，牌还是全在屏幕上
+      if (step < 18) {
+        per = Math.ceil(cards.length / 2);
+        step = (avail - w) / Math.max(1, per - 1);
+        hand.style.flexWrap = 'wrap';
+      } else {
+        hand.style.flexWrap = '';
+      }
+      step = Math.min(w - 4, Math.max(10, step));
+      cards.forEach((c, i) => {
+        const rowEnd = (i + 1) % per === 0 || i === cards.length - 1;
+        c.style.marginRight = rowEnd ? '0px' : (step - w).toFixed(1) + 'px';
+      });
+    });
+  }
   function handHTML(cards, opts) {
     opts = opts || {};
     // 手牌张数变多 = 重新发牌，清空「见过的牌」，让整手牌依次飞入
@@ -5040,7 +5158,7 @@ a{color:var(--purple);text-decoration:none}
   const PLATFORM = {
     name: '牌桌',
     sub: '同事牌局平台',
-    version: '1.0.20'
+    version: '1.0.21'
   };
 
   function setTop(title, sub) {
@@ -5351,7 +5469,8 @@ a{color:var(--purple);text-decoration:none}
 
       '<h3 style="font-size:13.5px;margin:18px 0 7px;padding-left:9px;border-left:3px solid var(--gold2)">更新记录</h3>' +
       '<div style="font-size:12.5px;color:var(--ink2);line-height:1.95">' +
-      '<div><b>1.0.20</b> · 2026-12-29<br>页面不再出现具体人名：开房表单里「你的名字」的示例改成中性提示「填个称呼」，关于平台底部的维护人一行删掉，更新记录逐条去掉了署名，只留版本号与日期（这份网页会在多人、公用设备上打开，写死谁的名字容易被当成这台设备的主人）。</div>' +
+      '<div><b>1.0.21</b> · 2026-12-29<br>适配手机竖屏：以前手机上牌桌要上下滚才能看到手牌和按钮，斗地主 17 张牌还会折行。现在窄屏（≤760px）下顶部导航压成一行、牌桌锁在一整屏里——座位两列排在顶部、公共牌与消息居中自适应、手牌和操作按钮固定贴底，手牌按张数与可用宽度自动算叠距，17 张也排成一行不折；右侧信息栏在手机上收起（底池与阶段仍在桌面中央显示），摊牌区与下注输入一起缩小。其余页面（大厅、程序库、规则、联机、关于）改为单列、页内滚动。转屏或改窗口大小会按新宽度重排。</div>' +
+      '<div style="margin-top:8px"><b>1.0.20</b> · 2026-12-29<br>页面不再出现具体人名：开房表单里「你的名字」的示例改成中性提示「填个称呼」，关于平台底部的维护人一行删掉，更新记录逐条去掉了署名，只留版本号与日期（这份网页会在多人、公用设备上打开，写死谁的名字容易被当成这台设备的主人）。</div>' +
       '<div style="margin-top:8px"><b>1.0.19</b> · 2026-12-29<br>修「客人接手电脑位后，座位上仍显示『电脑 2』这类电脑名」：房主的牌局引擎原来没有改座位名的接口，客人进桌只登记了座位号，名字留在开局时的电脑名上。现在德州、炸金花、斗地主/跑得快系、掼蛋、红心/拱猪、牛牛、二十一点各引擎都开了改座名接口，客人一进桌（含中途从电脑手里接位、改名后重进）房主立即把该座位名替换成客人自己输入的名字并推新视图，客人离桌再换回电脑名。同时去掉「已出手，等房主确认」这句话：出手只做 1.2 秒防连点锁，不是等人放行；出牌次序完全由引擎按座位轮次推进（房主只有一张牌桌，没有指定下家的入口），客人端的「轮到你」也只认引擎给的当前行动座位。新增座位名同步单测，12 套单测全过，端到端联机 11 项全过。</div>' +
       '<div style="margin-top:8px"><b>1.0.18</b> · 2026-12-29<br>首页去掉「中午一局，认识一个人」以及下面的整段介绍，只留三格数字（可玩牌局、规则条目、已上线）；各页标题下的副文案、卡片里的长句、平台能力的说明一并压短，程序库的「使用说明」整段删掉，关于平台只留版本号、已知限制与更新记录，联机页的「怎么运转」缩成一句（房主页面跑牌局，关掉即结束；中继只做混淆，不是加密）。牌桌顶部四条规则条只显示当前档位名，不再挂整句解释；侧栏底部只留版本号。删掉文案后各页仍能正常渲染，无报错。</div>' +
       '<div style="margin-top:8px"><b>1.0.17</b> · 2026-12-29<br>修「客人点了跟注/加注，只弹一句『已出手，等房主确认』，然后整手卡到读秒归零」：客人出手时把动作对象平铺进了报文顶层，房主那边读的是动作字段，拿到的是空值，落桌函数直接返回失败，于是动作被静默丢掉——客人以为出手了，房主当作没收到。现在客人把动作放进动作字段再发；房主同时兼容旧版平铺报文，并在拒绝时把原因回给客人（「还没轮到你」「房主没接住这一步」），客人收到回绝立刻解锁、可以马上重试，不再一等就是 4 秒或等到读秒归零。新增 13 条联机出手单测（报文形状过中继后仍完整、跟注真的落地并交出轮次、旧报文兼容、乱出手有回绝、空动作不崩房主、房主落地后必推新视图）；浏览器端真中继实测：客人轮到时点「跟注 20」，0.72 秒内被房主接住，牌桌消息显示跟注、本轮投注 20、下一位开始行动，不再卡住。</div>' +
@@ -5864,6 +5983,12 @@ a{color:var(--purple);text-decoration:none}
     };
 
     window.addEventListener('hashchange', () => Router.render());
+    // 转屏 / 改窗口大小：牌桌按新宽度重排（手牌叠距要重算）
+    let _rt = 0;
+    window.addEventListener('resize', () => {
+      clearTimeout(_rt);
+      _rt = setTimeout(() => { if (Table.current) Table.current.render(); }, 120);
+    });
     if (!location.hash) location.hash = '#/home';
     Router.render();
 
