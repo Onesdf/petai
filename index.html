@@ -564,7 +564,7 @@ a{color:var(--purple);text-decoration:none}
     <div class="side-foot">
       <b>11 款牌局 · 26 类规则</b><br>
       联机、人机、同机都在一个文件里<br>
-      <span style="color:var(--ink3)">v1.0.14</span>
+      <span style="color:var(--ink3)">v1.0.15</span>
     </div>
   </aside>
   <div class="main">
@@ -934,6 +934,17 @@ a{color:var(--purple);text-decoration:none}
   }
   if (typeof setInterval === 'function') setInterval(tickClock, 250);
 
+  /* 客人端视图归一：房主按阶段推的字段不一致（首攻前没有 trick、下注阶段没有 dealer…），
+     另外客人刚进桌、第一份视图还没到时会先渲染一次空视图；渲染器都直接读 .map/.length，
+     缺字段就整桌白屏，所以统一在这里补成空数组 */
+  const VIEW_ARRS = ['trick', 'hand', 'seats', 'legal', 'dealer', 'bottom', 'myHands', 'myCards',
+    'board', 'scores', 'levels', 'collected', 'order'];
+  function normView(v) {
+    const o = v || {};
+    VIEW_ARRS.forEach(k => { if (!Array.isArray(o[k])) o[k] = []; });
+    return o;
+  }
+
   const Table = {
     current: null,
     start(gameId, opts) {
@@ -1030,14 +1041,25 @@ a{color:var(--purple);text-decoration:none}
         sync() { st.render(); armClock(st); }
       };
       st.g = {
-        view: () => (st.wire && st.wire.v) || {},
+        view: () => normView(st.wire && st.wire.v),
         actors: () => (st.wire && st.wire.who) || [],
         done: () => !!(st.wire && st.wire.done),
         act: (s, a) => { send('act', a); return true; },
         newHand: () => { send('again'); return true; },
-        result: () => (st.wire && st.wire.v && st.wire.v.result) || null
+        result: () => (st.wire && st.wire.v && st.wire.v.result) || null,
+        // 渲染器会读 g.state（盲注、轮次、已收分等）；客人端没有引擎，给一份只读底子
+        state: { SB: 10, BB: 20, turn: 0, hands: [], players: [] }
       };
-      st.setWire = w => { st.wire = w; st.render(); armClock(st); };
+      st.setWire = w => {
+        st.wire = w;
+        const v = normView(w && w.v);
+        if (st.g.state) {
+          if (v.cur != null) st.g.state.turn = v.cur;
+          if (v.sb != null) st.g.state.SB = v.sb;
+          if (v.bb != null) st.g.state.BB = v.bb;
+        }
+        st.render(); armClock(st);
+      };
       Table.current = st;
       return st;
     },
@@ -1197,6 +1219,13 @@ a{color:var(--purple);text-decoration:none}
     if (!st || st.dead) return;
     const host = $('#table-host');
     if (!host) return;
+    // 客人刚跳进牌桌、房主的第一份视图还在路上：先给个入座态，别渲染半成品桌面
+    if (st.mirror && !st.wire) {
+      host.innerHTML = '<div class="table-wrap"><div class="felt" style="display:flex;align-items:center;justify-content:center">' +
+        '<div class="label">正在进入牌桌 · 等待房主同步牌局…</div></div></div>';
+      paintClock(st);
+      return;
+    }
     const v = st.g.view(st.mySeat);
     const fam = st.def.family;
     const fn = (PK.Render || {})[fam];
@@ -1594,7 +1623,7 @@ a{color:var(--purple);text-decoration:none}
       let tries = 0;
       s._joinTm = setInterval(() => {
         if (s.seat != null) { clearInterval(s._joinTm); s._joinTm = null; return; }
-        if (++tries > 6) {
+        if (++tries > 12) {
           clearInterval(s._joinTm); s._joinTm = null;
           if (s.cbs.onError) s.cbs.onError(s, '房主没有回应，确认房间码是否还在开着的房主那里');
           return;
@@ -2504,7 +2533,7 @@ a{color:var(--purple);text-decoration:none}
   };
 
   function renderClimb(st, v, host) {
-    const R = v.R, g = st.g;
+    const R = v.R || { name: '' }, g = st.g;
     const myHand = v.hand || [];
     const myTurn = v.phase === 'bid' ? v.bidTurn === st.mySeat : v.turn === st.mySeat;
     [...st.sel].forEach(id => { if (myHand.indexOf(id) < 0) st.sel.delete(id); });
@@ -2523,7 +2552,7 @@ a{color:var(--purple);text-decoration:none}
       ? '<span class="muted" style="font-size:12.5px">底牌 ' + v.bottom.length + ' 张 · 等待叫地主</span>' +
       (v.bidTurn === st.mySeat
         ? '<button class="btn primary" data-act="call">叫地主</button><button class="btn" data-act="nobid">不叫</button>'
-        : '<span class="pill purple">' + PK.U.esc(v.seats[v.bidTurn].name) + ' 正在决定</span>')
+        : '<span class="pill purple">' + PK.U.esc((v.seats[v.bidTurn] || {}).name || '') + ' 正在决定</span>')
       : '';
 
     host.innerHTML =
@@ -2628,7 +2657,10 @@ a{color:var(--purple);text-decoration:none}
           PK.Table.act({ key: 'play', cards });
         } else if (a === 'pass') PK.Table.act({ key: 'pass' });
         else if (a === 'clear') { st.sel.clear(); st.render(); }
-        else if (a === 'sort') { g.state.hands[st.mySeat] = C.sort(g.state.hands[st.mySeat], g.R.order); st.render(); }
+        else if (a === 'sort') {
+          if (st.mirror) return;
+          g.state.hands[st.mySeat] = C.sort(g.state.hands[st.mySeat], g.R.order); st.render();
+        }
         else if (a === 'hint') {
           const last = v.last && v.last.seat !== st.mySeat ? v.last.play : null;
           const list = last ? g.genBeats(last) : g.decompose();
@@ -3817,7 +3849,10 @@ a{color:var(--purple);text-decoration:none}
         if (a === 'dopass') {
           if (st.sel.size !== 3) return PK.toast('请选 3 张');
           PK.Table.act({ key: 'pass', cards: [...st.sel] });
-        } else if (a === 'sort') { st.g.state.players[st.mySeat].hand = C.sort(st.g.state.players[st.mySeat].hand, r => r); st.render(); }
+        } else if (a === 'sort') {
+          if (st.mirror) return;
+          st.g.state.players[st.mySeat].hand = C.sort(st.g.state.players[st.mySeat].hand, r => r); st.render();
+        }
         else if (a === 'again') { st.g.newHand(); st.step(560); }
         else if (a === 'back') PK.Router.go('#/home');
       });
@@ -3832,8 +3867,11 @@ a{color:var(--purple);text-decoration:none}
       '</div></div>';
     h += '<div class="panel"><h4>累计总分</h4>' + v.seats.map(s =>
       '<div class="kv"><span>' + PK.U.esc(s.name) + '</span><b>' + PK.U.signed(s.score) + '</b></div>').join('') + '</div>';
-    h += '<div class="panel"><h4>本局已收</h4>' + st.g.state.players.map((p, i) =>
-      '<div class="kv"><span>' + PK.U.esc(p.name) + '</span><b>' + U.signed(p.roundPts) + '</b></div>').join('') + '</div>';
+    const rp = (st.g.state && st.g.state.players) || [];
+    if (rp.length) {
+      h += '<div class="panel"><h4>本局已收</h4>' + rp.map((p, i) =>
+        '<div class="kv"><span>' + PK.U.esc(p.name) + '</span><b>' + U.signed(p.roundPts) + '</b></div>').join('') + '</div>';
+    }
     return h;
   }
 
@@ -4270,7 +4308,7 @@ a{color:var(--purple);text-decoration:none}
   function renderBJ(st, v, host) {
     if (v.gameId === 'nn') return renderNN(st, v, host);
     const betting = v.stage === 'bet';
-    const myTurn = v.stage === 'play' && st.g.state.turn === st.mySeat;
+    const myTurn = v.stage === 'play' && (st.mirror ? (v.myCur != null) : st.g.state.turn === st.mySeat);
 
     host.innerHTML =
       '<div class="table-wrap"><div class="felt">' +
@@ -4945,7 +4983,7 @@ a{color:var(--purple);text-decoration:none}
   const PLATFORM = {
     name: '牌桌',
     sub: '同事牌局平台',
-    version: '1.0.14'
+    version: '1.0.15'
   };
 
   function setTop(title, sub) {
@@ -5291,7 +5329,8 @@ a{color:var(--purple);text-decoration:none}
 
       '<h3 style="font-size:13.5px;margin:18px 0 7px;padding-left:9px;border-left:3px solid var(--gold2)">更新记录</h3>' +
       '<div style="font-size:12.5px;color:var(--ink2);line-height:1.95">' +
-      '<div><b>1.0.14</b> · 2026-12-29 · 张友轩<br>两件事。一是每轮读秒：轮到你时牌桌顶部出现「轮到你 · 读秒 N 秒」，新增「读秒」条可切 15 / 20（默认）/ 30 秒 / 不限时，按设备记住、立即生效。读到 0 自动收场——德州与炸金花判弃牌，二十一点自动停牌，牛牛押最小注，斗地主系先试「不要」（不能不要时打最小的合法牌），红心与拱猪打一张最小的合法牌；联机时房主端统一计时，远端座位超时也照样判，日志里写明「超时，判弃牌」。二是修联机进房：以前房主已经点了开始牌局、客人还在等分配座位，就会被「这一局已经开始了」挡回来，页面一直停在加入页；现在开局后也能进，直接接一个电脑的位置、立刻收到自己那份牌面。同一个名字换设备或连点两次「加入房间」不会再占第二个座位，老座位自动让给新连接；客人页面在房主开局后会自己切到牌桌，不用手动刷新。</div>' +
+      '<div><b>1.0.15</b> · 2026-12-29 · 张友轩<br>修「联机点进房看到在线人数、但牌桌一片空白」：客人进桌时先渲染了一次空视图，11 款玩法的渲染器都要读视图里的 seats / trick / hand / dealer 等数组，空视图下这些字段是 undefined，读 .SB、.length、.map、.name 当场抛错，整块牌桌区域一个字符都没写进去，所以只剩联机条和四条规则条。现在三处一起收口：客人端视图统一补齐缺失数组；客人刚跳进牌桌、房主第一份视图还没到时先显示「正在进入牌桌 · 等待房主同步牌局」，不再渲染半成品桌面；斗地主系与红心、二十一点、牛牛的少量取值补上空值兜底。另外入座重发从 6 次放宽到 12 次（约 18 秒），公网中继握手慢时不会过早报「房主没回应」。逐个玩法用真实中继 + 客人 UI 复测，德州、斗地主、掼蛋、红心、牛牛、炸金花、二十一点进局均零报错、牌桌正常出座出牌。</div>' +
+      '<div style="margin-top:8px"><b>1.0.14</b> · 2026-12-29 · 张友轩<br>两件事。一是每轮读秒：轮到你时牌桌顶部出现「轮到你 · 读秒 N 秒」，新增「读秒」条可切 15 / 20（默认）/ 30 秒 / 不限时，按设备记住、立即生效。读到 0 自动收场——德州与炸金花判弃牌，二十一点自动停牌，牛牛押最小注，斗地主系先试「不要」（不能不要时打最小的合法牌），红心与拱猪打一张最小的合法牌；联机时房主端统一计时，远端座位超时也照样判，日志里写明「超时，判弃牌」。二是修联机进房：以前房主已经点了开始牌局、客人还在等分配座位，就会被「这一局已经开始了」挡回来，页面一直停在加入页；现在开局后也能进，直接接一个电脑的位置、立刻收到自己那份牌面。同一个名字换设备或连点两次「加入房间」不会再占第二个座位，老座位自动让给新连接；客人页面在房主开局后会自己切到牌桌，不用手动刷新。</div>' +
       '<div><b>1.0.13</b> · 2026-12-29 · 张友轩<br>联机：不同设备同时打一桌。房主开房（选玩法与人数）得到 5 位房间码，同事填入即入座；房主设备跑牌局引擎，其余设备只按自己那份视图渲染、把动作回传房主，牌面按座位分发，别人看不到你的底牌。传输层为单文件手搓的最小 MQTT 3.1.1 客户端，走 broker.emqx.io 的 WebSocket 端口，不需要自建服务器；断线自动重连并回原座，房主掉线客人等待恢复，客人掉线由电脑代打，轮到某人 60 秒不出手也自动代打。11 款玩法全部可联机，德州与炸金花人数可选 2–6 / 3–6，其余按固定座位。进联机页自动预热中继连接，点「创建房间」约 1.5 秒出房间码，不必干等握手；进房即测一次往返时延。</div>' +
       '<div style="margin-top:8px"><b>1.0.12</b> · 2026-12-28 · 张友轩<br>拉长牌局节奏：以前电脑是一次性把整条街的 AI 动作瞬间走完，看起来像跳帧。现在电脑一拍只出一手，下一拍按「出牌节奏」延时——开局先等发牌动画落定 0.56 秒，玩家出手后 0.22 秒再轮到电脑。牌桌顶部新增「出牌节奏」条，可切换快（0.42 秒）、正常（0.9 秒，默认）、慢（1.5 秒），按设备记住、下一步生效；德州与其余 10 款玩法共用同一节奏。</div>' +
       '<div style="margin-top:8px"><b>1.0.11</b> · 2026-12-28 · 张友轩<br>两件事。一是结算栏把弃牌的人单独标成「弃牌」，不再和没摊牌的人混在一起。二是德州电脑对手加入骗牌战术，按 AI 强度分档开关：偷鸡（没成牌也在翻牌、转牌、河牌开火，人越少、牌面越干、对手越爱弃牌越敢，河牌最敢）、半诈唬（拿着同花听牌或两头顺反加注）、慢打设陷阱（两对以上故意过牌，后面有人下注就加注把人钓进来，进入河牌自动释放）、河牌薄价值（中等牌力小注引对手跟注）、大牌小注（超强牌故意下小注，骗对手当成诈唬）。轻松档一律不用这些战术，保持老实。实测 600 局：轻松档无成牌加注 0 次、设陷阱 0 次；标准档无成牌加注占全部加注 56%、设陷阱 34 次；强硬档 60%、32 次，陷阱得手 8 次，三档平均底池 56 / 104 / 137。</div>' +
