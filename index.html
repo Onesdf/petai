@@ -342,6 +342,7 @@ a{color:var(--purple);text-decoration:none}
 }
 .hand-zone{position:relative}
 /* ===== 换庄规则条与设置弹层 ===== */
+.bars{display:flex;flex-direction:column}
 .rule-bar{
   display:flex;align-items:center;gap:10px;margin-bottom:12px;padding:8px 12px;
   background:#fff;border:1px solid var(--line);border-radius:10px;
@@ -574,6 +575,19 @@ a{color:var(--purple);text-decoration:none}
   .view{flex:1;min-height:0;padding:8px;max-width:none;display:flex;flex-direction:column}
   /* 非牌桌页面照常上下滚，牌桌页面锁在一屏里 */
   .view.scroll{overflow-y:auto;-webkit-overflow-scrolling:touch}
+
+  /* 牌桌顶部四条规则条：手机上一行横滑，省出竖向空间给牌桌 */
+  .bars{
+    flex-direction:row;flex:0 0 auto;gap:6px;overflow-x:auto;overflow-y:hidden;
+    padding-bottom:2px;-webkit-overflow-scrolling:touch;scrollbar-width:none;
+  }
+  .bars::-webkit-scrollbar{display:none}
+  .bars .rule-bar,.bars .rule-bar.ai-bar,.bars .rule-bar.pace-bar,.bars .rule-bar.turn-bar{
+    margin:0;flex:0 0 auto;padding:4px 9px;border-radius:8px;gap:6px;box-shadow:none;
+  }
+  .bars .rule-bar .rb-k{font-size:10px;padding-left:5px;white-space:nowrap}
+  .bars .rule-bar .rb-v{flex:0 0 auto;font-size:11.5px;white-space:nowrap}
+  .bars .turn-strip.on{margin:0;flex:0 0 auto;padding:3px 9px;font-size:11px;white-space:nowrap;border-radius:8px}
 
   /* 牌桌：座位两列、中间区自适应、手牌与操作贴底 */
   #table-host{flex:1;min-height:0;display:flex;flex-direction:column}
@@ -5923,12 +5937,14 @@ a{color:var(--purple);text-decoration:none}
     }
     const on = PK.Online.session;
     setTop(def.name, def.desc + (on ? ' · 联机房间 ' + on.room : ''));
-    view.innerHTML = '<div class="rule-bar net-bar" id="net-bar" style="display:none"></div>' +
+    view.innerHTML = '<div class="bars" id="bars">' +
+      '<div class="rule-bar net-bar" id="net-bar" style="display:none"></div>' +
       '<div class="rule-bar" id="rule-bar"></div>' +
       '<div class="rule-bar ai-bar" id="ai-bar" style="display:none"></div>' +
       '<div class="rule-bar pace-bar" id="pace-bar"></div>' +
       '<div class="rule-bar turn-bar" id="turn-sec-bar"></div>' +
-      '<div class="turn-strip" id="turn-strip"></div><div id="table-host"></div>';
+      '<div class="turn-strip" id="turn-strip"></div>' +
+      '</div><div id="table-host"></div>';
 
     if (on && on.mode === 'host') {
       const names = on.seatNames();
