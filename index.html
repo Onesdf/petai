@@ -212,6 +212,7 @@ a{color:var(--purple);text-decoration:none}
 .sb-tag{display:inline-block;margin-left:5px;font-size:9.5px;padding:0 4px;border-radius:3px;border:1px solid #e6c9cf;background:#fdf5f6;color:var(--bad);vertical-align:1px}
 .sb-rebuy{font-size:10.5px;color:var(--gold);border-left:1px solid var(--gold-line);padding-left:6px;margin-left:2px}
 .sb-note{margin-top:7px;padding-top:7px;border-top:1px dashed var(--line);font-size:11px;color:var(--ink3);line-height:1.75}
+.m-note{display:none}
 
 /* ===== 扑克牌 ===== */
 .card{
@@ -634,6 +635,7 @@ a{color:var(--purple);text-decoration:none}
   .acts input[type=number]{width:64px !important;padding:5px 6px !important;font-size:12px;flex:0 0 auto}
   .acts .muted{display:none}
   .side-panel{display:none}
+  .m-note{display:block;margin-top:6px;font-size:10.5px;line-height:1.6}
   .rule-bar{padding:5px 9px;margin-bottom:6px}
   .rule-bar .rb-k{font-size:10.5px}
   .rule-bar .rb-v{font-size:12px}
@@ -3447,7 +3449,8 @@ a{color:var(--purple);text-decoration:none}
         (v.myBroke
           ? '<div class="hand-bar"><span class="pill bad">筹码 0 · 已退场</span></div>' +
             '<div class="acts"><button class="btn primary" data-act="buyin">补 ' + PK.U.num(v.buyIn) + '</button>' +
-            '<span class="muted" style="font-size:11.5px">补码后从下一局开始</span></div>'
+            '<span class="muted" style="font-size:11.5px">补码后从下一局开始</span></div>' +
+            '<div class="sb-note m-note">' + buyinNote(v.buyIn) + '</div>'
           : satOut
             ? '<div class="hand-bar"><span class="pill">本手未参与 · 下一局入座</span></div>'
             : '<div class="hand-bar">' +
@@ -3487,6 +3490,10 @@ a{color:var(--purple);text-decoration:none}
       });
     });
   }
+  // 补码规则说明：桌面放在计分板里，手机端计分板收起，所以手牌区也放一份
+  function buyinNote(amt) {
+    return '筹码归零即退场，该手不参与；点「补 ' + PK.U.num(amt) + '」回到起始筹码，从下一局开始算，每补一次在计分板记一次。电脑筹码归零会自动补码。';
+  }
   function texasSide(st, v) {
     let h = '<div class="panel"><h4>牌局信息</h4>' +
       '<div class="kv"><span>盲注</span><b>' + st.g.state.SB + ' / ' + st.g.state.BB + '</b></div>' +
@@ -3495,7 +3502,7 @@ a{color:var(--purple);text-decoration:none}
     h += '<div class="panel"><h4>计分板</h4>' + v.seats.map(s =>
       '<div class="kv"><span>' + PK.U.esc(s.name) + (s.broke ? '<span class="sb-tag">退场</span>' : '') + '</span>' +
       '<b>' + PK.U.signed(s.score) + (s.rebuy ? ' <span class="sb-rebuy">补码 ' + s.rebuy + ' 次</span>' : '') + '</b></div>').join('') +
-      '<div class="sb-note">筹码归零即退场，该手不参与；点「补 ' + PK.U.num(v.buyIn) + '」回到起始筹码，从下一局开始算，每补一次在上表记一次。电脑筹码归零会自动补码。</div>' +
+      '<div class="sb-note">' + buyinNote(v.buyIn) + '</div>' +
       '</div>';
     h += '<div class="panel"><h4>牌型大小</h4><div style="font-size:12px;color:var(--ink2);line-height:1.9">' +
       '同花顺 &gt; 四条 &gt; 葫芦 &gt; 同花 &gt; 顺子 &gt; 三条 &gt; 两对 &gt; 一对 &gt; 高牌</div></div>';
