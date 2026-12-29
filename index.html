@@ -351,6 +351,20 @@ a{color:var(--purple);text-decoration:none}
 .rule-bar.ai-bar .rb-k{color:var(--purple);border-left-color:var(--purple-line)}
 .rule-bar.pace-bar{margin-top:-6px}
 .rule-bar.pace-bar .rb-k{color:var(--gold2);border-left-color:var(--gold2)}
+.rule-bar.turn-bar{margin-top:-6px}
+.rule-bar.turn-bar .rb-k{color:var(--purple);border-left-color:var(--purple-line)}
+.turn-strip{display:none}
+.turn-strip.on{
+  display:flex;align-items:center;gap:8px;margin:-2px 0 10px;padding:6px 12px;
+  border:1px solid var(--line);border-radius:9px;background:#fbfaff;
+  font-size:12.5px;color:var(--ink2);font-variant-numeric:tabular-nums;
+}
+.turn-strip.on::before{
+  content:'';width:6px;height:6px;border-radius:50%;background:var(--purple);
+  box-shadow:0 0 0 3px rgba(94,63,152,.12);flex:none;
+}
+.turn-strip.hot{background:#fff6f3;border-color:#f0c9bd;color:#a13b21}
+.turn-strip.hot::before{background:#c2502f;box-shadow:0 0 0 3px rgba(194,80,47,.16)}
 .rule-bar .rb-k{font-size:11.5px;letter-spacing:.04em;color:var(--gold);border-left:2px solid var(--gold-line);padding-left:7px}
 .rule-bar .rb-v{font-size:13px;color:var(--ink);flex:1;min-width:0}
 .rule-bar.na .rb-k{color:var(--ink3);border-left-color:var(--line)}
@@ -550,7 +564,7 @@ a{color:var(--purple);text-decoration:none}
     <div class="side-foot">
       <b>11 款牌局 · 26 类规则</b><br>
       联机、人机、同机都在一个文件里<br>
-      <span style="color:var(--ink3)">v1.0.13</span>
+      <span style="color:var(--ink3)">v1.0.14</span>
     </div>
   </aside>
   <div class="main">
@@ -815,6 +829,111 @@ a{color:var(--purple);text-decoration:none}
   }
   function aiDelay() { return PACE[paceIdx()].ms; }
 
+  /* ---------- 读秒：每轮给自己一次出手期限，超时按玩法自动收场（可调） ----------
+     德州 / 炸金花  超时 = 弃牌
+     红心 / 拱猪    超时 = 让引擎打一张最小的合法牌（这类玩法没有弃牌）
+     斗地主系      超时 = 不要；不能不要时让引擎打最小的合法牌
+     牛牛          超时 = 押最小注
+     二十一点      超时 = 停牌                                                     */
+  const TURNS = [
+    { sec: 15, name: '15 秒', desc: '急一点，适合午休抢时间' },
+    { sec: 20, name: '20 秒', desc: '默认，够看清牌面' },
+    { sec: 30, name: '30 秒', desc: '慢慢想，适合新手' },
+    { sec: 0, name: '不限时', desc: '不读秒，自己决定什么时候出' }
+  ];
+  function turnIdx() {
+    const v = LS.get('turn', 1);
+    return (typeof v === 'number' && v >= 0 && v <= TURNS.length - 1) ? v : 1;
+  }
+  function turnSec() { return TURNS[turnIdx()].sec; }
+
+  /** 超时该做什么动作（按玩法取最保守的合法动作） */
+  function timeoutAct(st, seat) {
+    if (!st || st.dead) return null;
+    const g = st.g, gid = st.gameId;
+    if (!g.actors().includes(seat)) return null;
+    if (gid === 'texas' || gid === 'zjh') return { key: 'fold' };
+    if (gid === 'nn') return { key: 'bet', amount: 1 };
+    if (gid === 'bj') return { key: 'stand' };
+    const v = g.view(seat) || {};
+    if (gid === 'hearts' || gid === 'gongzhu' || gid === 'wsk' || gid === 'gd' ||
+      gid === 'ddz' || gid === 'pdk' || gid === 'dcd') {
+      if (v.phase === 'play' && v.last && v.last.seat !== seat) return { key: 'pass' };
+    }
+    const a = g.ai(seat);
+    return a || null;
+  }
+
+  /** 给「当前该出手的人」上一次秒；房主端负责执行，客人端只显示 */
+  function armClock(st) {
+    if (!st || st.dead) { st._cdEnd = null; return; }
+    const sec = turnSec();
+    const act = st.g.actors();
+    if (!sec || !act.length) { st._cdEnd = null; st._cdWho = null; return; }
+    const who = act[0];
+    const mine = (who === st.mySeat);
+    const remoteMine = !st.mirror && st.remote && st.remote.has(who);
+    if (!mine && !remoteMine) { st._cdEnd = null; st._cdWho = null; return; }   // 电脑出牌不读秒
+    st._cdWho = who; st._cdEnd = Date.now() + sec * 1000; st._cdFired = false;
+  }
+
+  /** 读秒到点：本地座位直接出手，联机远端座位交给 remoteAct */
+  function fireClock(st) {
+    if (!st || st.dead || st._cdFired) return;
+    const who = st._cdWho;
+    if (who == null) return;
+    st._cdFired = true; st._cdEnd = null;
+    let a = timeoutAct(st, who);
+    if (!a) return;
+    const gid = st.gameId;
+    const nm = (st.g.view(who) || {}).name || ('座位 ' + (who + 1));
+    const how = (gid === 'texas' || gid === 'zjh') ? '超时，判弃牌'
+      : (gid === 'bj' ? '超时，自动停牌' : (gid === 'nn' ? '超时，押最小注' : '超时，自动过牌'));
+    if (st.mirror) return;                                     // 客人端不代替房主出手
+    const local = (who === st.mySeat);
+    let ok = false;
+    if (local) {
+      ok = st.g.act(st.mySeat, a);
+      if (ok) {
+        st.sel.clear();
+        st.pushLog(how);
+        st.sync();
+        st.step(220);
+      }
+    } else if (st.remote && st.remote.has(who)) {
+      ok = Table.remoteAct(who, a);
+      if (ok) st.pushLog(nm + ' ' + how);
+    }
+    if (!ok) {                                                 // 动作不合法就退回引擎给的一手
+      const alt = st.g.ai(who);
+      if (!alt) return;
+      if (local) { st.g.act(st.mySeat, alt); st.pushLog(how); st.sync(); st.step(220); }
+      else if (st.remote && st.remote.has(who)) { if (Table.remoteAct(who, alt)) st.pushLog(nm + ' ' + how); }
+    }
+  }
+
+  /** 顶部读秒条：文字与颜色 */
+  function paintClock() {
+    const st = Table.current;
+    const el = document.querySelector('#turn-strip');
+    if (!el) return;
+    if (!st || st.dead || st._cdEnd == null) {
+      if (el.textContent) { el.textContent = ''; el.className = 'turn-strip'; }
+      return;
+    }
+    const left = Math.max(0, Math.ceil((st._cdEnd - Date.now()) / 1000));
+    const nm = (st.g.view(st._cdWho) || {}).name || '';
+    const mine = st._cdWho === st.mySeat;
+    el.className = 'turn-strip on' + (left <= 5 ? ' hot' : '');
+    el.textContent = (mine ? '轮到你' : '等 ' + nm + ' 出牌') + ' · 读秒 ' + left + ' 秒';
+  }
+  function tickClock() {
+    const st = Table.current;
+    paintClock();
+    if (st && !st.dead && st._cdEnd != null && Date.now() >= st._cdEnd) fireClock(st);
+  }
+  if (typeof setInterval === 'function') setInterval(tickClock, 250);
+
   const Table = {
     current: null,
     start(gameId, opts) {
@@ -835,6 +954,7 @@ a{color:var(--purple);text-decoration:none}
         remote: new Set(opts.remoteSeats || []),   // 联机：由其他设备操作的座位
         hooks: opts.hooks || {},                   // 联机：发布/等待回调
         waitSeat: null,                            // 正等着哪个远程座位出牌
+        _cdEnd: null, _cdWho: null, _cdFired: false, // 读秒截止时间 / 谁在读秒
         render() { renderTable(Table.current); },
         pushLog(s) { st.log.unshift({ t: U.now(), s }); if (st.log.length > 60) st.log.pop(); },
         /**
@@ -882,6 +1002,7 @@ a{color:var(--purple);text-decoration:none}
           const v = g.view(st.mySeat);
           if (v.log) { st.log = v.log.concat(st.log).slice(0, 60); }
           st.render();
+          armClock(st);                              // 轮到人（本地或联机远端）就开始读秒
           if (st.hooks.onSync) st.hooks.onSync(st);   // 联机：把各家视图推出去
         }
       };
@@ -902,10 +1023,11 @@ a{color:var(--purple);text-decoration:none}
         def, gameId, opts: opts || {}, rules: (opts && opts.rules) || defaultRules(gameId),
         log: [], busy: false, sel: new Set(), mySeat: seat, remote: true, mirror: true,
         wire: null, waitSeat: null, hooks: {},
+        _cdEnd: null, _cdWho: null, _cdFired: false,
         pushLog() { },
         render() { renderTable(Table.current); },
         step() { },
-        sync() { st.render(); }
+        sync() { st.render(); armClock(st); }
       };
       st.g = {
         view: () => (st.wire && st.wire.v) || {},
@@ -915,7 +1037,7 @@ a{color:var(--purple);text-decoration:none}
         newHand: () => { send('again'); return true; },
         result: () => (st.wire && st.wire.v && st.wire.v.result) || null
       };
-      st.setWire = w => { st.wire = w; st.render(); };
+      st.setWire = w => { st.wire = w; st.render(); armClock(st); };
       Table.current = st;
       return st;
     },
@@ -1118,7 +1240,7 @@ a{color:var(--purple);text-decoration:none}
     return '<div class="play-area">' + cards.map(id => C.html(id, size || 'sm')).join('') + '</div>';
   }
 
-  window.PK = { C, U, Store, LS, $, $$, toast, modal, Router, Games, Table, Render: {}, seatHTML, handHTML, playAreaHTML, chipsHTML, chipsOf, splitChips, DEALER_RULES, defaultRules, nextDealer, PACE, paceIdx, dealState: () => ({ seen: seenCards.size, last: lastHandLen }) };
+  window.PK = { C, U, Store, LS, $, $$, toast, modal, Router, Games, Table, Render: {}, seatHTML, handHTML, playAreaHTML, chipsHTML, chipsOf, splitChips, DEALER_RULES, defaultRules, nextDealer, PACE, paceIdx, TURNS, turnIdx, turnSec, timeoutAct, tickClock, dealState: () => ({ seen: seenCards.size, last: lastHandLen }) };
 })();
 
 
@@ -1411,6 +1533,24 @@ a{color:var(--purple);text-decoration:none}
       const mq = await Online._takeMq();
       s._mq = mq;
       s.stat = '在线';
+      s.seatNames = () => {
+        const out = [];
+        const n = s.players || s.roster.length;
+        for (let i = 0; i < n; i++) {
+          const r = s.roster.find(x => x.seat === i);
+          out.push(r ? r.name : '电脑 ' + i);
+        }
+        return out;
+      };
+      s.rosterList = () => {
+        const out = [];
+        const n = s.players || s.roster.length;
+        for (let i = 0; i < n; i++) {
+          const r = s.roster.find(x => x.seat === i);
+          out.push({ seat: i, name: r ? r.name : ('电脑 ' + i), kind: r ? r.kind : 'ai' });
+        }
+        return out;
+      };
       mq.onup = () => {
         s.stat = '在线';
         // 断线重连：订阅已由传输层补回，这里重新入座（房主按 pid 还座）
@@ -1499,11 +1639,12 @@ a{color:var(--purple);text-decoration:none}
       });
     },
 
-    /** 房主：等远程座位出牌时的兜底（超时代打 / 离线代打） */
+    /** 房主：等远程座位出牌时的兜底（读秒已经在牌桌核心里跑，这里只在「不限时」时兜底） */
     waiting(st, seat, s) {
       s = s || Online.session;
       if (!s || s.mode !== 'host') return;
       clearTimeout(s._guard);
+      const sec = (PK.turnSec ? PK.turnSec() : 0);
       s._guard = setTimeout(() => {
         const cur = PK.Table.current;
         if (!cur || cur !== st || st.dead) return;
@@ -1515,7 +1656,7 @@ a{color:var(--purple);text-decoration:none}
           st.pushLog(nm + ' 超时，由电脑代打');
           PK.Table.remoteAct(seat, a);
         }
-      }, 60000);
+      }, sec > 0 ? (sec + 15) * 1000 : 300000);   // 有读秒时给 15 秒余量，不限时则 5 分钟兜底
     },
 
     /** 客户端：把自己的动作发回房主 */
@@ -1567,26 +1708,49 @@ a{color:var(--purple);text-decoration:none}
     if (m.t === 'join') {
       const pid = String(m.pid || '');
       if (!pid) return;
-      const had = s.roster.find(r => r.pid === pid);
-      if (had) {                                   // 断线重连：原座位还给他
+      const nm = String(m.name || '').slice(0, 8);
+      // ① 同一个 pid 回来：原座位还给他
+      let p = s.roster.find(r => r.pid === pid);
+      // ② 同一个名字换了 pid（刷新页面、换设备、连点两次加入）：算同一个人，座位不新增
+      if (!p && nm) {
+        const same = s.roster.filter(r => r.kind === 'human' && r.name === nm);
+        if (same.length) {
+          p = same[0];
+          s.roster = s.roster.filter(r => r === p || r.kind !== 'human' || r.name !== nm); // 清掉同名的多余座位
+          p.pid = pid;
+          if (s.st && s.remote) s.st.remote.add(p.seat);
+        }
+      }
+      if (p) {
+        p.seen = Date.now();
         reply({
-          t: 'welcome', seat: had.seat, game: s.gameId, players: s.players,
-          roster: s.rosterList(), resumed: true
+          t: 'welcome', seat: p.seat, game: s.gameId, players: s.players,
+          roster: s.rosterList(), resumed: true, started: !!s.started
         });
         if (s.st && s.started) Online.publishState(s.st, s);
+        Online.publishRoom(s);
         return;
       }
-      if (s.started) { reply({ t: 'err', why: '这一局已经开始了，等房主开下一局' }); return; }
-      if (!s.free.length) { reply({ t: 'err', why: '座位已满（' + s.players + ' 人桌）' }); return; }
+      // ③ 座位满：拒绝
+      if (!s.free.length) { reply({ t: 'err', why: '座位已满（' + s.players + ' 人桌），等下一局' }); return; }
+      // ④ 开局后也允许入座：接了某个电脑的位置，这一手就直接由他接管
       const seat = s.free.shift();
-      const name = String(m.name || ('玩家 ' + seat)).slice(0, 8);
-      s.roster.push({ seat, name, kind: 'human', pid });
-      reply({ t: 'welcome', seat, game: s.gameId, players: s.players, roster: s.rosterList() });
+      s.roster.push({ seat, name: nm || ('玩家 ' + seat), kind: 'human', pid, seen: Date.now() });
+      reply({ t: 'welcome', seat, game: s.gameId, players: s.players, roster: s.rosterList(), started: !!s.started });
       Online.publishRoom(s);
       if (s.cbs.onRoom) s.cbs.onRoom(s);
+      if (s.st && s.started) {
+        if (s.st.remote) s.st.remote.add(seat);
+        if (s.st.pushLog) s.st.pushLog((nm || ('玩家 ' + seat)) + ' 进桌，接了 ' + seat + ' 号位');
+        Online.publishState(s.st, s);
+      }
       return;
     }
-    if (m.t === 'ping') { reply({ t: 'pong', ts: m.ts }); return; }
+    if (m.t === 'ping') {
+      const p = s.roster.find(r => r.pid === m.pid);
+      if (p) p.seen = Date.now();
+      reply({ t: 'pong', ts: m.ts }); return;
+    }
     if (m.t === 'bye') {
       const p = s.roster.find(r => r.pid === m.pid);
       if (!p) return;
@@ -1618,6 +1782,7 @@ a{color:var(--purple);text-decoration:none}
 
   PK.Net = { BROKER, PREFIX, genRoom, codeOk, wrap, unwrap, makeMq, topic };
   PK.Online = Online;
+  Online.feed = onHostMsg;      // 自检用：把一条房主侧报文直接喂进去（线上走 mq.onmsg）
 })();
 
 
@@ -4780,7 +4945,7 @@ a{color:var(--purple);text-decoration:none}
   const PLATFORM = {
     name: '牌桌',
     sub: '同事牌局平台',
-    version: '1.0.13'
+    version: '1.0.14'
   };
 
   function setTop(title, sub) {
@@ -5126,6 +5291,7 @@ a{color:var(--purple);text-decoration:none}
 
       '<h3 style="font-size:13.5px;margin:18px 0 7px;padding-left:9px;border-left:3px solid var(--gold2)">更新记录</h3>' +
       '<div style="font-size:12.5px;color:var(--ink2);line-height:1.95">' +
+      '<div><b>1.0.14</b> · 2026-12-29 · 张友轩<br>两件事。一是每轮读秒：轮到你时牌桌顶部出现「轮到你 · 读秒 N 秒」，新增「读秒」条可切 15 / 20（默认）/ 30 秒 / 不限时，按设备记住、立即生效。读到 0 自动收场——德州与炸金花判弃牌，二十一点自动停牌，牛牛押最小注，斗地主系先试「不要」（不能不要时打最小的合法牌），红心与拱猪打一张最小的合法牌；联机时房主端统一计时，远端座位超时也照样判，日志里写明「超时，判弃牌」。二是修联机进房：以前房主已经点了开始牌局、客人还在等分配座位，就会被「这一局已经开始了」挡回来，页面一直停在加入页；现在开局后也能进，直接接一个电脑的位置、立刻收到自己那份牌面。同一个名字换设备或连点两次「加入房间」不会再占第二个座位，老座位自动让给新连接；客人页面在房主开局后会自己切到牌桌，不用手动刷新。</div>' +
       '<div><b>1.0.13</b> · 2026-12-29 · 张友轩<br>联机：不同设备同时打一桌。房主开房（选玩法与人数）得到 5 位房间码，同事填入即入座；房主设备跑牌局引擎，其余设备只按自己那份视图渲染、把动作回传房主，牌面按座位分发，别人看不到你的底牌。传输层为单文件手搓的最小 MQTT 3.1.1 客户端，走 broker.emqx.io 的 WebSocket 端口，不需要自建服务器；断线自动重连并回原座，房主掉线客人等待恢复，客人掉线由电脑代打，轮到某人 60 秒不出手也自动代打。11 款玩法全部可联机，德州与炸金花人数可选 2–6 / 3–6，其余按固定座位。进联机页自动预热中继连接，点「创建房间」约 1.5 秒出房间码，不必干等握手；进房即测一次往返时延。</div>' +
       '<div style="margin-top:8px"><b>1.0.12</b> · 2026-12-28 · 张友轩<br>拉长牌局节奏：以前电脑是一次性把整条街的 AI 动作瞬间走完，看起来像跳帧。现在电脑一拍只出一手，下一拍按「出牌节奏」延时——开局先等发牌动画落定 0.56 秒，玩家出手后 0.22 秒再轮到电脑。牌桌顶部新增「出牌节奏」条，可切换快（0.42 秒）、正常（0.9 秒，默认）、慢（1.5 秒），按设备记住、下一步生效；德州与其余 10 款玩法共用同一节奏。</div>' +
       '<div style="margin-top:8px"><b>1.0.11</b> · 2026-12-28 · 张友轩<br>两件事。一是结算栏把弃牌的人单独标成「弃牌」，不再和没摊牌的人混在一起。二是德州电脑对手加入骗牌战术，按 AI 强度分档开关：偷鸡（没成牌也在翻牌、转牌、河牌开火，人越少、牌面越干、对手越爱弃牌越敢，河牌最敢）、半诈唬（拿着同花听牌或两头顺反加注）、慢打设陷阱（两对以上故意过牌，后面有人下注就加注把人钓进来，进入河牌自动释放）、河牌薄价值（中等牌力小注引对手跟注）、大牌小注（超强牌故意下小注，骗对手当成诈唬）。轻松档一律不用这些战术，保持老实。实测 600 局：轻松档无成牌加注 0 次、设陷阱 0 次；标准档无成牌加注占全部加注 56%、设陷阱 34 次；强硬档 60%、32 次，陷阱得手 8 次，三档平均底池 56 / 104 / 137。</div>' +
@@ -5206,6 +5372,26 @@ a{color:var(--purple);text-decoration:none}
       PK.toast('出牌节奏：' + PK.PACE[next].name + '（下一步生效）');
     });
   }
+  function renderTurnBar() {
+    const bar = document.querySelector('#turn-sec-bar');
+    if (!bar) return;
+    const i = PK.turnIdx();
+    bar.innerHTML = '<span class="rb-k">读秒</span>' +
+      '<span class="rb-v">' + PK.TURNS[i].name + ' · ' + PK.TURNS[i].desc +
+      ' · 超时：德州与炸金花判弃牌，其余自动过牌</span>' +
+      '<button class="btn sm" id="turn-switch">换一档</button>';
+    const btn = bar.querySelector('#turn-switch');
+    if (btn) btn.addEventListener('click', () => {
+      const next = (PK.turnIdx() + 1) % PK.TURNS.length;
+      PK.LS.set('turn', next);
+      const t = PK.Table.current;
+      if (t) { t._cdEnd = null; t._cdWho = null; }
+      if (t && t.sync) t.sync();
+      renderTurnBar();
+      PK.toast('读秒：' + PK.TURNS[next].name + '（立即生效）');
+    });
+  }
+
   function renderRuleBar(gameId) {
     const bar = document.querySelector('#rule-bar');
     if (!bar) return;
@@ -5222,6 +5408,7 @@ a{color:var(--purple);text-decoration:none}
     }
     renderAIBar(gameId);
     renderPaceBar();
+    renderTurnBar();
   }
   function openRuleModal(gameId) {
     const t = PK.Table.current;
@@ -5439,16 +5626,22 @@ a{color:var(--purple);text-decoration:none}
       const code = PK.Net.codeOk(view.querySelector('#of-code').value);
       const name = (view.querySelector('#of-name2').value || '').trim() || '客人';
       if (!code) { PK.toast('房间码是 5 位字母数字，例如 K7M2Q'); return; }
+      if (PK.Online.session) { PK.toast('你已经在一个房间里了，先点「离开房间」再进别的房'); return; }
       const btn = view.querySelector('#of-join');
       btn.disabled = true; btn.textContent = '连接中继…';
       try {
         await PK.Online.join(code, name, onlineCbs());
+        btn.textContent = '等房主分配座位…';
         PK.toast('已请求进房，等房主分配座位');
-        setTimeout(() => { const s = PK.Online.session; if (s && s.seat == null) PK.toast('房主没回应，确认房间码或让房主重开一间'); }, 8000);
+        setTimeout(() => {
+          const s = PK.Online.session;
+          if (s && s.seat == null) PK.toast('房主没回应，确认房间码或让房主重开一间');
+          else { btn.disabled = false; btn.textContent = '加入房间'; }
+        }, 9000);
       } catch (e) {
         PK.toast('进不去：' + e.message);
+        btn.disabled = false; btn.textContent = '加入房间';
       }
-      btn.disabled = false; btn.textContent = '加入房间';
     };
     view.querySelector('#of-probe').onclick = async () => {
       const out = view.querySelector('#probe-out');
@@ -5472,14 +5665,27 @@ a{color:var(--purple);text-decoration:none}
           Router.go('#/online');
           return;
         }
+        // 房主已经开局 → 客人这边立刻切到牌桌，不再停在加入页干等
+        if (s && s.mode === 'client' && s.started && s.seat != null) {
+          if (!/^#\/table\//.test(location.hash)) Router.go('#/table/' + (s.gameId || 'texas'));
+          else {
+            const t = PK.Table.current;
+            if (t && t.mirror) {
+              if (t.mySeat !== s.seat) { t.mySeat = s.seat; }
+              if (s.wire) t.setWire(s.wire);
+            }
+          }
+        }
         refreshOnline(); renderNetBar();
       },
       onError(s, why) { PK.toast('房主说：' + why); },
       onWelcome(s) {
         refreshOnline();
-        if (/^#\/table\//.test(location.hash) && PK.Table.current && PK.Table.current.mirror) {
-          PK.Table.current.mySeat = s.seat;
-          if (s.wire) PK.Table.current.setWire(s.wire);
+        if (/^#\/table\//.test(location.hash)) {
+          if (PK.Table.current && PK.Table.current.mirror) {
+            PK.Table.current.mySeat = s.seat;
+            if (s.wire) PK.Table.current.setWire(s.wire);
+          } else { Router.render(); }
         } else {
           Router.go('#/table/' + (s.gameId || 'texas'));
         }
@@ -5531,7 +5737,9 @@ a{color:var(--purple);text-decoration:none}
     view.innerHTML = '<div class="rule-bar net-bar" id="net-bar" style="display:none"></div>' +
       '<div class="rule-bar" id="rule-bar"></div>' +
       '<div class="rule-bar ai-bar" id="ai-bar" style="display:none"></div>' +
-      '<div class="rule-bar pace-bar" id="pace-bar"></div><div id="table-host"></div>';
+      '<div class="rule-bar pace-bar" id="pace-bar"></div>' +
+      '<div class="rule-bar turn-bar" id="turn-sec-bar"></div>' +
+      '<div class="turn-strip" id="turn-strip"></div><div id="table-host"></div>';
 
     if (on && on.mode === 'host') {
       const names = on.seatNames();
