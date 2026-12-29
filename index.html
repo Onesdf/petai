@@ -208,6 +208,10 @@ a{color:var(--purple);text-decoration:none}
 .log{max-height:230px;overflow:auto;font-size:12px;color:var(--ink2);display:flex;flex-direction:column;gap:4px}
 .log div{padding-bottom:4px;border-bottom:1px dashed var(--line2)}
 .log .t{color:var(--ink3);font-size:11px;margin-right:5px}
+/* 计分板：退场标记、补码次数与补码说明 */
+.sb-tag{display:inline-block;margin-left:5px;font-size:9.5px;padding:0 4px;border-radius:3px;border:1px solid #e6c9cf;background:#fdf5f6;color:var(--bad);vertical-align:1px}
+.sb-rebuy{font-size:10.5px;color:var(--gold);border-left:1px solid var(--gold-line);padding-left:6px;margin-left:2px}
+.sb-note{margin-top:7px;padding-top:7px;border-top:1px dashed var(--line);font-size:11px;color:var(--ink3);line-height:1.75}
 
 /* ===== 扑克牌 ===== */
 .card{
@@ -667,7 +671,7 @@ a{color:var(--purple);text-decoration:none}
       <a href="#/about" data-nav="about"><span class="dot"></span>关于平台</a>
     </nav>
     <div class="side-foot">
-      <span style="color:var(--ink3)">v1.0.21</span>
+      <span style="color:var(--ink3)">v1.0.22</span>
     </div>
   </aside>
   <div class="main">
@@ -1062,11 +1066,14 @@ a{color:var(--purple);text-decoration:none}
         const lv = LS.get('ai:' + gameId, 1);
         opts.aiLevel = (typeof lv === 'number' && lv >= 0 && lv <= 2) ? lv : 1;
       }
+      // 哪些座位是电脑：0 号位是我、remoteSeats 是联机客人设备，其余才是电脑
+      const remoteSet = new Set(opts.remoteSeats || []);
+      opts.isAISeat = i => i !== 0 && !remoteSet.has(i);
       const g = def.create(opts);
       const st = {
         def, g, gameId, opts, rules: opts.rules, log: [], busy: false,
         sel: new Set(),
-        remote: new Set(opts.remoteSeats || []),   // 联机：由其他设备操作的座位
+        remote: remoteSet,                         // 联机：由其他设备操作的座位
         hooks: opts.hooks || {},                   // 联机：发布/等待回调
         waitSeat: null,                            // 正等着哪个远程座位出牌
         _cdEnd: null, _cdWho: null, _cdFired: false, // 读秒截止时间 / 谁在读秒
@@ -1150,6 +1157,7 @@ a{color:var(--purple);text-decoration:none}
         done: () => !!(st.wire && st.wire.done),
         act: (s, a) => { send('act', { a }); return true; },   // 动作必须放在 a 字段里，房主读 m.a
         newHand: () => { send('again'); return true; },
+        buyIn: () => { send('buyin'); return true; },          // 补码由房主那边的引擎执行
         result: () => (st.wire && st.wire.v && st.wire.v.result) || null,
         // 渲染器会读 g.state（盲注、轮次、已收分等）；客人端没有引擎，给一份只读底子
         state: { SB: 10, BB: 20, turn: 0, hands: [], players: [] }
@@ -1198,6 +1206,19 @@ a{color:var(--purple);text-decoration:none}
       if (!st || st.dead || st.mirror || !st.g.rename) return false;
       if (st.g.rename(seat, nm) === false) return false;
       st.sync();
+      return true;
+    },
+    /** 补码：筹码为 0 时补回起始筹码（德州），补完立刻刷新视图 */
+    buyIn(seat) {
+      const st = Table.current;
+      if (!st || st.dead) return false;
+      if (st.mirror) return st.g.buyIn ? st.g.buyIn() : false;   // 联机客人转给房主执行
+      if (!st.g.addChips) return false;
+      const add = st.g.addChips(seat == null ? st.mySeat : seat);
+      if (!add) { toast('还有筹码，不用补码'); return false; }
+      st.pushLog('补码 +' + add);
+      st.sync();
+      if (st.hooks.onClear) st.hooks.onClear(st);
       return true;
     },
     /** 联机房主：把某个远程座位的动作落地，然后继续推进 */
@@ -1959,6 +1980,13 @@ a{color:var(--purple);text-decoration:none}
         st.g.newHand();
         st.step(560);
       }
+      return;
+    }
+    if (m.t === 'buyin') {
+      const p = s.roster.find(r => r.pid === m.pid);
+      const st = s.st;
+      if (!p || !st || st.dead) return;
+      if (!PK.Table.buyIn(p.seat)) reply({ t: 'err', why: '补码没成功，再点一次' });
     }
   }
 
@@ -2933,8 +2961,10 @@ a{color:var(--purple);text-decoration:none}
       trap: new Array(N).fill(false) // 慢打陷阱：强牌故意过牌，等对手下注再加注
     };
     const names = (opts.names && opts.names.length) ? opts.names : ['我', '电脑 1', '电脑 2', '电脑 3', '电脑 4', '电脑 5'];
+    // 哪个座位是电脑：电脑筹码归零自动补回起始筹码，人（自己/联机客人）要手动补码
+    const isAI = typeof opts.isAISeat === 'function' ? opts.isAISeat : (i => i !== 0);
     for (let i = 0; i < N; i++) st.players.push({
-      name: names[i], stack: START, hole: [], folded: false, allin: false, bet: 0, acted: false
+      name: names[i], stack: START, hole: [], folded: false, allin: false, bet: 0, acted: false, rebuy: 0
     });
     st.players[0].name = opts.myName || names[0] || '我';
     // 对手建模用：每家的入池、加注、弃牌次数（跨局累计）
@@ -2955,27 +2985,44 @@ a{color:var(--purple);text-decoration:none}
     function shuffleDeal() {
       const deck = U.shuffle(C.deck(1, false));
       let k = 0;
+      const rebuys = [];
       st.players.forEach((p, i) => {
-        p.hole = [deck[k++], deck[k++]];
-        p.folded = false; p.allin = false; p.bet = 0; p.acted = false;
+        // 筹码归零：电脑自动补回起始筹码（记一次补码），人先退场、等自己点「补码」
+        if (p.stack <= 0 && isAI(i)) {
+          p.stack += START; p.rebuy = (p.rebuy || 0) + 1; rebuys.push(p.name + ' 补码 ' + START);
+        }
+        const inHand = p.stack > 0;
+        p.hole = inHand ? [deck[k++], deck[k++]] : [];
+        p.folded = !inHand; p.allin = false; p.bet = 0; p.acted = !inHand;
         p.eval = null; // 清掉上一局的牌型，避免未摊牌时把上局牌型当本局显示
-        p.stack = p.stack || START;
-        if (st.stats && st.stats[i]) st.stats[i].seen++;
+        if (st.stats && st.stats[i] && inHand) st.stats[i].seen++;
       });
       st.board = []; st.pot = 0; st.stage = 0; st.phase = 'play'; st.maxBet = 0; st.minRaise = BB;
       st._deck = deck.slice(k);
       st.result = null; st.msg = '';
       st.lastAggressor = -1;
       st.trap.fill(false);
-      // 盲注
-      const nAlive = N;
-      const sbSeat = nAlive === 2 ? st.dealer : (st.dealer + 1) % N;
-      const bbSeat = (sbSeat + 1) % N;
+      // 盲注：只落在还有筹码的座位上
+      const inSeats = st.players.map((p, i) => i).filter(i => st.players[i].stack > 0);
+      if (inSeats.length < 2) {
+        st.phase = 'over';
+        st.result = {
+          text: (inSeats.length ? st.players[inSeats[0]].name + ' 之外都没筹码了，补码后可继续' : '全部筹码为 0，补码后可继续'),
+          hands: [], winners: [], delta: {}
+        };
+        st.msg = '筹码不足，补码后开下一局';
+        return;
+      }
+      const sbSeat = inSeats.length === 2
+        ? (st.players[st.dealer].stack > 0 ? st.dealer : inSeats[0])
+        : nextSeat(st.dealer, p => p.stack > 0);
+      const bbSeat = nextSeat(sbSeat, p => p.stack > 0);
       post(sbSeat, SB); post(bbSeat, BB);
       st.maxBet = BB;
-      st.cur = (bbSeat + 1) % N;
-      while (st.players[st.cur].folded || st.players[st.cur].allin) st.cur = (st.cur + 1) % N;
+      st.cur = nextSeat(bbSeat, p => !p.folded && !p.allin);
+      if (st.cur < 0) st.cur = bbSeat;
       st.msg = st.players[sbSeat].name + ' 小盲 ' + SB + '，' + st.players[bbSeat].name + ' 大盲 ' + BB;
+      if (rebuys.length) st.msg += ' · ' + rebuys.join('，');
     }
     function post(i, amt) {
       const p = st.players[i];
@@ -3201,8 +3248,12 @@ a{color:var(--purple);text-decoration:none}
           family: 'bet', gameId: 'texas', round: st.round,
           seats: st.players.map((p, i) => ({
             name: p.name, me: i === seat, active: i === st.cur && st.phase === 'play',
-            out: p.folded, info: U.num(p.stack) + (p.bet ? ' · 注 ' + p.bet : '') + (p.allin ? ' · ALL IN' : ''),
-            badge: i === st.dealer ? '庄' : '', badgeGold: i === st.dealer,
+            out: p.folded,
+            info: p.stack === 0 ? '筹码 0 · 退场'
+              : U.num(p.stack) + (p.bet ? ' · 注 ' + p.bet : '') + (p.allin ? ' · ALL IN' : ''),
+            badge: p.stack === 0 ? '退场' : (i === st.dealer ? '庄' : ''),
+            badgeGold: p.stack !== 0 && i === st.dealer,
+            broke: p.stack === 0, rebuy: p.rebuy || 0,
             hole: (i === seat || st.phase === 'over') ? p.hole : null,
             chips: p.stack,
             score: st.scores[i]
@@ -3211,6 +3262,7 @@ a{color:var(--purple);text-decoration:none}
           msg: st.msg, result: st.result, maxBet: st.maxBet, minRaise: st.minRaise,
           lastSeat: st.lastSeat,
           myBet: st.players[seat].bet, myStack: st.players[seat].stack,
+          myBroke: st.players[seat].stack === 0, buyIn: START,
           folded: st.players[seat].folded, myHole: st.players[seat].hole,
           ev: st.players[seat].hole.length && st.board.length >= 3
             ? bestOf(st.players[seat].hole.concat(st.board)) : null
@@ -3223,6 +3275,17 @@ a{color:var(--purple);text-decoration:none}
       if (st.players && st.players[seat]) st.players[seat].name = String(nm).slice(0, 8);
       return true;
     };
+    /** 补码：只在筹码为 0 时补一次起始筹码，从下一局生效；返回补进去的数额（0 = 不需要补） */
+    g.addChips = function (seat, amt) {
+      const p = st.players[seat];
+      if (!p || p.stack > 0) return 0;
+      const add = amt || START;
+      p.stack += add; p.rebuy = (p.rebuy || 0) + 1;
+      st.msg = p.name + ' 补码 ' + add + '，下一局入座';
+      return add;
+    };
+    g.buyIn = START;
+    g.rebuyAt = i => (st.players[i] && st.players[i].rebuy) || 0;
     g.newHand = function () {
       // 换庄按牌桌规则：轮换 / 赢家坐庄 / 赢家连庄最多 N 局
       const r = opts.rules || {};
@@ -3236,7 +3299,10 @@ a{color:var(--purple);text-decoration:none}
       st.streak = nd.streak;
       st.round++;
       shuffleDeal();
-      if (st.players[st.cur].folded) st.cur = (st.cur + 1) % N;
+      if (st.phase === 'play' && st.players[st.cur].folded) {
+        const nx = nextSeat(st.cur, p => p.stack > 0 && !p.folded);
+        if (nx >= 0) st.cur = nx;
+      }
       return true;
     };
     /* ---------- AI 辅助：难度档 / 翻前 Chen 分 / 胜率估算 / 下注尺度 / 对手紧度 ---------- */
@@ -3352,6 +3418,8 @@ a{color:var(--purple);text-decoration:none}
     const myTurn = v.cur === st.mySeat && v.phase === 'play' && !v.folded;
     const toCall = Math.max(0, v.maxBet - v.myBet);
     const raiseMin = v.maxBet + v.minRaise;
+    // 本手没参与（弃牌、退场后刚补码）：手牌区只留一句提示，不再显示跟注额
+    const satOut = v.phase !== 'over' && !v.myHole.length;
     host.innerHTML =
       '<div class="table-wrap"><div class="felt">' +
       '<div class="seats">' + v.seats.map(s => PK.seatHTML({
@@ -3375,22 +3443,28 @@ a{color:var(--purple);text-decoration:none}
         : '') +
       '</div>' +
       '<div class="hand-zone">' +
-      (v.phase === 'over' ? texasResult(v) :
-        '<div class="hand-bar">' +
-        '<span class="pill">本轮已投 ' + v.myBet + '</span>' +
-        '<span class="pill ' + (toCall ? 'bad' : 'ok') + '">需跟 ' + toCall + '</span></div>' +
-        '<div class="hand" style="min-height:80px">' + v.myHole.map(id => C.html(id)).join('') + '</div>' +
-        '<div class="acts">' +
-        '<button class="btn" data-act="fold"' + (myTurn ? '' : ' disabled') + '>弃牌</button>' +
-        '<button class="btn" data-act="check"' + (myTurn && toCall === 0 ? '' : ' disabled') + '>过牌</button>' +
-        '<button class="btn primary" data-act="call"' + (myTurn && toCall > 0 ? '' : ' disabled') + '>跟注 ' + toCall + '</button>' +
-        '<button class="btn gold" data-act="raise"' + (myTurn ? '' : ' disabled') + '>加注</button>' +
-        '<button class="btn" data-act="allin"' + (myTurn ? '' : ' disabled') + '>全下 ' + v.myStack + '</button>' +
-        '<input id="raiseAmt" type="number" min="' + raiseMin + '" step="' + v.minRaise + '" value="' + raiseMin + '" ' +
-        'style="width:110px;padding:6px 9px;border:1px solid var(--line);border-radius:8px"' + (myTurn ? '' : ' disabled') + '>' +
-        '<span style="flex:1"></span>' +
-        '<span class="muted" style="font-size:11.5px">' + (myTurn ? '轮到你' : '等待 ' + PK.U.esc(v.seats[v.cur] ? v.seats[v.cur].name : '')) + '</span>' +
-        '</div>') +
+      (v.phase === 'over' ? texasResult(v, v.myBroke) :
+        (v.myBroke
+          ? '<div class="hand-bar"><span class="pill bad">筹码 0 · 已退场</span></div>' +
+            '<div class="acts"><button class="btn primary" data-act="buyin">补 ' + PK.U.num(v.buyIn) + '</button>' +
+            '<span class="muted" style="font-size:11.5px">补码后从下一局开始</span></div>'
+          : satOut
+            ? '<div class="hand-bar"><span class="pill">本手未参与 · 下一局入座</span></div>'
+            : '<div class="hand-bar">' +
+              '<span class="pill">本轮已投 ' + v.myBet + '</span>' +
+              '<span class="pill ' + (toCall ? 'bad' : 'ok') + '">需跟 ' + toCall + '</span></div>' +
+              '<div class="hand" style="min-height:80px">' + v.myHole.map(id => C.html(id)).join('') + '</div>' +
+              '<div class="acts">' +
+              '<button class="btn" data-act="fold"' + (myTurn ? '' : ' disabled') + '>弃牌</button>' +
+              '<button class="btn" data-act="check"' + (myTurn && toCall === 0 ? '' : ' disabled') + '>过牌</button>' +
+              '<button class="btn primary" data-act="call"' + (myTurn && toCall > 0 ? '' : ' disabled') + '>跟注 ' + toCall + '</button>' +
+              '<button class="btn gold" data-act="raise"' + (myTurn ? '' : ' disabled') + '>加注</button>' +
+              '<button class="btn" data-act="allin"' + (myTurn ? '' : ' disabled') + '>全下 ' + v.myStack + '</button>' +
+              '<input id="raiseAmt" type="number" min="' + raiseMin + '" step="' + v.minRaise + '" value="' + raiseMin + '" ' +
+              'style="width:110px;padding:6px 9px;border:1px solid var(--line);border-radius:8px"' + (myTurn ? '' : ' disabled') + '>' +
+              '<span style="flex:1"></span>' +
+              '<span class="muted" style="font-size:11.5px">' + (myTurn ? '轮到你' : '等待 ' + PK.U.esc(v.seats[v.cur] ? v.seats[v.cur].name : '')) + '</span>' +
+              '</div>')) +
       '</div></div>' +
       '<div class="side-panel">' + texasSide(st, v) + '</div></div>';
 
@@ -3404,6 +3478,10 @@ a{color:var(--purple);text-decoration:none}
         } else if (a === 'again') {
           st.g.newHand();
           st.step(560);
+        } else if (a === 'buyin') {
+          if (PK.Table.buyIn && PK.Table.buyIn(st.mySeat)) {
+            if (v.phase === 'over') { st.g.newHand(); st.step(560); }
+          }
         } else if (a === 'back') PK.Router.go('#/home');
         else PK.Table.act({ key: a });
       });
@@ -3414,17 +3492,21 @@ a{color:var(--purple);text-decoration:none}
       '<div class="kv"><span>盲注</span><b>' + st.g.state.SB + ' / ' + st.g.state.BB + '</b></div>' +
       '<div class="kv"><span>底池</span><b>' + PK.U.num(v.pot) + '</b></div>' +
       '<div class="kv"><span>局数</span><b>第 ' + v.round + ' 局</b></div></div>';
-    h += '<div class="panel"><h4>筹码</h4>' + v.seats.map(s =>
-      '<div class="kv"><span>' + PK.U.esc(s.name) + '</span><b>' + PK.U.signed(s.score) + '</b></div>').join('') + '</div>';
+    h += '<div class="panel"><h4>计分板</h4>' + v.seats.map(s =>
+      '<div class="kv"><span>' + PK.U.esc(s.name) + (s.broke ? '<span class="sb-tag">退场</span>' : '') + '</span>' +
+      '<b>' + PK.U.signed(s.score) + (s.rebuy ? ' <span class="sb-rebuy">补码 ' + s.rebuy + ' 次</span>' : '') + '</b></div>').join('') +
+      '<div class="sb-note">筹码归零即退场，该手不参与；点「补 ' + PK.U.num(v.buyIn) + '」回到起始筹码，从下一局开始算，每补一次在上表记一次。电脑筹码归零会自动补码。</div>' +
+      '</div>';
     h += '<div class="panel"><h4>牌型大小</h4><div style="font-size:12px;color:var(--ink2);line-height:1.9">' +
       '同花顺 &gt; 四条 &gt; 葫芦 &gt; 同花 &gt; 顺子 &gt; 三条 &gt; 两对 &gt; 一对 &gt; 高牌</div></div>';
     return h;
   }
-  function texasResult(v) {
+  function texasResult(v, broke) {
     const r = v.result;
     return '<div class="result"><b>' + PK.U.esc(r.text) + '</b></div>' +
       '<div class="acts" style="margin-top:14px">' +
       '<button class="btn primary" data-act="again">下一局</button>' +
+      (broke ? '<button class="btn gold" data-act="buyin">补 ' + PK.U.num(v.buyIn) + '</button>' : '') +
       '<button class="btn" data-act="back">返回大厅</button></div>';
   }
 
@@ -5172,7 +5254,7 @@ a{color:var(--purple);text-decoration:none}
   const PLATFORM = {
     name: '牌桌',
     sub: '同事牌局平台',
-    version: '1.0.21'
+    version: '1.0.22'
   };
 
   function setTop(title, sub) {
@@ -5483,7 +5565,8 @@ a{color:var(--purple);text-decoration:none}
 
       '<h3 style="font-size:13.5px;margin:18px 0 7px;padding-left:9px;border-left:3px solid var(--gold2)">更新记录</h3>' +
       '<div style="font-size:12.5px;color:var(--ink2);line-height:1.95">' +
-      '<div><b>1.0.21</b> · 2026-12-29<br>适配手机竖屏：以前手机上牌桌要上下滚才能看到手牌和按钮，斗地主 17 张牌还会折行。现在窄屏（≤760px）下顶部导航压成一行、牌桌锁在一整屏里——座位两列排在顶部、公共牌与消息居中自适应、手牌和操作按钮固定贴底，手牌按张数与可用宽度自动算叠距，17 张也排成一行不折；右侧信息栏在手机上收起（底池与阶段仍在桌面中央显示），摊牌区与下注输入一起缩小。其余页面（大厅、程序库、规则、联机、关于）改为单列、页内滚动。转屏或改窗口大小会按新宽度重排。</div>' +
+      '<div><b>1.0.22</b> · 2026-12-29<br>德州加补码与退场：以前筹码输光会被悄悄补回起始筹码，既看不出谁破产、也说不清输赢。现在筹码归零的座位这一手直接退场——不发牌、不交盲注、座位卡标「退场」、计分板该行也标「退场」，轮次只在还有筹码的座位之间推进；电脑座位归零自动补码并记一次，牌局不停。自己的筹码归零时手牌区变成一条「筹码 0 · 已退场」加一颗「补 1000」按钮（结算面板里也有同一颗），补完从下一局重新入座；全场只剩一家有筹码时不再空转，直接给出「补码后可继续」。右侧「筹码」面板改名「计分板」，每家一行显示累计分与补码次数，底部写明补码规则：筹码归零即退场、点补码回到 1000、从下一局算、每补一次记一次、电脑自动补。联机时客人补码由房主那边的引擎执行，回执与视图照常推送。新增 19 条退场与补码单测。</div>' +
+      '<div style="margin-top:8px"><b>1.0.21</b> · 2026-12-29<br>适配手机竖屏：以前手机上牌桌要上下滚才能看到手牌和按钮，斗地主 17 张牌还会折行。现在窄屏（≤760px）下顶部导航压成一行、牌桌锁在一整屏里——座位两列排在顶部、公共牌与消息居中自适应、手牌和操作按钮固定贴底，手牌按张数与可用宽度自动算叠距，17 张也排成一行不折；右侧信息栏在手机上收起（底池与阶段仍在桌面中央显示），摊牌区与下注输入一起缩小。其余页面（大厅、程序库、规则、联机、关于）改为单列、页内滚动。转屏或改窗口大小会按新宽度重排。</div>' +
       '<div style="margin-top:8px"><b>1.0.20</b> · 2026-12-29<br>页面不再出现具体人名：开房表单里「你的名字」的示例改成中性提示「填个称呼」，关于平台底部的维护人一行删掉，更新记录逐条去掉了署名，只留版本号与日期（这份网页会在多人、公用设备上打开，写死谁的名字容易被当成这台设备的主人）。</div>' +
       '<div style="margin-top:8px"><b>1.0.19</b> · 2026-12-29<br>修「客人接手电脑位后，座位上仍显示『电脑 2』这类电脑名」：房主的牌局引擎原来没有改座位名的接口，客人进桌只登记了座位号，名字留在开局时的电脑名上。现在德州、炸金花、斗地主/跑得快系、掼蛋、红心/拱猪、牛牛、二十一点各引擎都开了改座名接口，客人一进桌（含中途从电脑手里接位、改名后重进）房主立即把该座位名替换成客人自己输入的名字并推新视图，客人离桌再换回电脑名。同时去掉「已出手，等房主确认」这句话：出手只做 1.2 秒防连点锁，不是等人放行；出牌次序完全由引擎按座位轮次推进（房主只有一张牌桌，没有指定下家的入口），客人端的「轮到你」也只认引擎给的当前行动座位。新增座位名同步单测，12 套单测全过，端到端联机 11 项全过。</div>' +
       '<div style="margin-top:8px"><b>1.0.18</b> · 2026-12-29<br>首页去掉「中午一局，认识一个人」以及下面的整段介绍，只留三格数字（可玩牌局、规则条目、已上线）；各页标题下的副文案、卡片里的长句、平台能力的说明一并压短，程序库的「使用说明」整段删掉，关于平台只留版本号、已知限制与更新记录，联机页的「怎么运转」缩成一句（房主页面跑牌局，关掉即结束；中继只做混淆，不是加密）。牌桌顶部四条规则条只显示当前档位名，不再挂整句解释；侧栏底部只留版本号。删掉文案后各页仍能正常渲染，无报错。</div>' +
