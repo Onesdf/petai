@@ -154,7 +154,7 @@ html.tbl-mode .view{display:flex;flex-direction:column;flex:1;min-height:0;overf
 .tbl-side .rule-bar{flex-wrap:nowrap;gap:8px;padding:7px 10px}
 .tbl-side .rule-bar .rb-k{white-space:nowrap}
 .tbl-side .rule-bar .rb-v{min-width:0;font-size:12.5px}
-.tbl-side .turn-strip.on{margin:0 0 2px}
+.tbl-side .turn-strip{margin:0 0 2px}
 .tbl-panels{display:flex;flex-direction:column;gap:12px;min-height:0}
 .table-wrap{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:stretch;flex:1;min-height:0}
 @media (max-width:1080px){
@@ -374,12 +374,14 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
 .rule-bar.pace-bar .rb-k{color:var(--gold2);border-left-color:var(--gold2)}
 .rule-bar.turn-bar{margin-top:-6px}
 .rule-bar.turn-bar .rb-k{color:var(--purple);border-left-color:var(--purple-line)}
-.turn-strip{display:none}
-.turn-strip.on{
+.turn-strip{
   display:flex;align-items:center;gap:8px;margin:-2px 0 10px;padding:6px 12px;
-  border:1px solid var(--line);border-radius:9px;background:#fbfaff;
+  border:1px solid transparent;border-radius:9px;background:transparent;
   font-size:12.5px;color:var(--ink2);font-variant-numeric:tabular-nums;
+  min-height:32px;box-sizing:border-box;
 }
+.turn-strip.idle{color:var(--ink3)}
+.turn-strip.on{border-color:var(--line);background:#fbfaff}
 .turn-strip.on::before{
   content:'';width:6px;height:6px;border-radius:50%;background:var(--purple);
   box-shadow:0 0 0 3px rgba(94,63,152,.12);flex:none;
@@ -474,6 +476,32 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
 .flywrap .coin{will-change:transform,opacity}
 @media (prefers-reduced-motion:reduce){
   .flywrap{display:none}
+}
+
+/* 赢牌贺喜：赢家座位走一圈金光，中央浮出所得，底池筹码飞向赢家
+   全部是一次性动画，结束即移除节点，不常驻合成层 */
+.winburst{
+  position:fixed;z-index:9100;pointer-events:none;transform:translate(-50%,-50%);
+  font-size:21px;font-weight:700;letter-spacing:.02em;color:var(--gold);
+  font-variant-numeric:tabular-nums;white-space:nowrap;
+  text-shadow:0 1px 0 #fff,0 0 14px rgba(203,161,53,.38);
+}
+.winburst .wb-k{font-size:12.5px;font-weight:600;color:var(--ink2);margin-right:6px;letter-spacing:.06em}
+.winburst.go{animation:winPop 1.5s cubic-bezier(.2,.8,.3,1) forwards}
+@keyframes winPop{
+  0%{opacity:0;transform:translate(-50%,-22%) scale(.72)}
+  22%{opacity:1;transform:translate(-50%,-50%) scale(1.1)}
+  62%{opacity:1;transform:translate(-50%,-62%) scale(1)}
+  100%{opacity:0;transform:translate(-50%,-104%) scale(.97)}
+}
+.seat.win{border-color:#dcb750;animation:seatWin 1.5s ease-out 1}
+@keyframes seatWin{
+  0%{box-shadow:0 0 0 0 rgba(203,161,53,.55)}
+  55%{box-shadow:0 0 0 8px rgba(203,161,53,0)}
+  100%{box-shadow:0 0 0 2px rgba(203,161,53,.26)}
+}
+@media (prefers-reduced-motion:reduce){
+  .winburst,.seat.win{animation:none}
 }
 
 /* 发牌动画：模拟人手发牌——从右上牌叠出手，先抬后落，落桌轻压回弹，逐张错峰
@@ -627,7 +655,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
   }
   .bars .rule-bar .rb-k{font-size:10px;padding-left:5px;white-space:nowrap}
   .bars .rule-bar .rb-v{flex:0 0 auto;font-size:11.5px;white-space:nowrap}
-  .bars .turn-strip.on{margin:0;flex:0 0 auto;padding:3px 9px;font-size:11px;white-space:nowrap;border-radius:8px}
+  .bars .turn-strip{margin:0;flex:0 0 auto;padding:3px 9px;font-size:11px;white-space:nowrap;border-radius:8px;min-height:22px}
 
   /* 牌桌：座位两列、中间区自适应、手牌与操作贴底 */
   #table-host{flex:1;min-height:0;display:flex;flex-direction:column}
@@ -675,7 +703,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
   .rule-bar .rb-k{font-size:10.5px}
   .rule-bar .rb-v{font-size:12px}
   .rule-bar .rb-b{font-size:10.5px;padding:2px 7px}
-  .turn-strip.on{font-size:11.5px;padding:4px 9px}
+  .turn-strip{font-size:11.5px;padding:4px 9px;min-height:26px}
 
   /* 大厅 / 程序库 / 规则 / 关于：单列紧凑 */
   .grid{grid-template-columns:1fr;gap:10px}
@@ -741,7 +769,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
       <a href="#/about" data-nav="about"><span class="dot"></span>关于平台</a>
     </nav>
     <div class="side-foot">
-      <span style="color:var(--ink3)">v1.0.27</span>
+      <span style="color:var(--ink3)">v1.0.28</span>
     </div>
   </aside>
   <div class="main">
@@ -1091,13 +1119,18 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
     }
   }
 
-  /** 顶部读秒条：文字与颜色 */
+  /** 顶部读秒条：文字与颜色（框常驻，读秒进出只换字，不撑动页面） */
   function paintClock() {
     const st = Table.current;
     const el = document.querySelector('#turn-strip');
     if (!el) return;
     if (!st || st.dead || st._cdEnd == null) {
-      if (el.textContent) { el.textContent = ''; el.className = 'turn-strip'; }
+      let idle = '';
+      if (st && !st.dead) {
+        try { idle = st.g.done() ? '' : '电脑出手 · 不读秒'; } catch (e) { idle = ''; }
+      }
+      el.className = 'turn-strip idle';
+      if (el.textContent !== idle) el.textContent = idle;
       return;
     }
     const left = Math.max(0, Math.ceil((st._cdEnd - Date.now()) / 1000));
@@ -1179,6 +1212,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
               g.act(s, a);
               acted = true;
               const potAfter = g.view(st.mySeat).pot;
+              if (PK.Voice) PK.Voice.onAct(st, s, a, potBefore, potAfter);   // 座位上的电脑说一句自己的打算
               if (potAfter > potBefore) {
                 const host = $('#table-host');
                 if (host) betFly(host, s, potAfter - potBefore);
@@ -1198,7 +1232,10 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
           // 视图没变就不重建整桌：联机推送有重复心跳，整桌重建会压满合成器（鼠标残影、光标延迟）
           let sig = '';
           try { sig = JSON.stringify(v) + '#' + st.sel.size; } catch (e) { sig = ''; }
-          if (!sig || sig !== st._sig) { st._sig = sig; st.render(); }
+          if (!sig || sig !== st._sig) {
+            st._sig = sig; st.render();
+            if (PK.Voice) PK.Voice.onSync(st, v);    // 结算情绪：赢了说运气、输了认一把
+          }
           armClock(st);                              // 轮到人（本地或联机远端）就开始读秒
           if (st.hooks.onSync) st.hooks.onSync(st);   // 联机：把各家视图推出去
         }
@@ -1394,15 +1431,27 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
         (g.n > 1 ? '<u class="cn">×' + g.n + '</u>' : '') + '</i>').join('') + '</span>';
   }
   /** 下注时筹码从座位飞向底池（2D 位移 + 缩放，不用 3D 变换） */
-  function betFly(host, seatIdx, amount) {
-    if (!host || !host.isConnected) return;
-    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const from = host.querySelectorAll('.seats .seat')[seatIdx | 0];
-    const to = host.querySelector('.center .label') || host.querySelector('.center');
-    if (!from || !to) return;
+  function reduceMotion() {
+    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+  /** 按座位号找座位卡：自己的卡被挪到手牌上方，不能直接用 .seats 的序号 */
+  function seatEl(host, st, idx) {
+    if (!host || idx == null) return null;
+    const my = st && st.mySeat;
+    if (idx === my) {
+      const me = host.querySelector('.me-seat .seat');
+      if (me) return me;
+    }
+    const list = host.querySelectorAll('.seats .seat');
+    const j = (my != null && idx > my) ? idx - 1 : idx;
+    return list[j] || null;
+  }
+
+  function flyChips(from, to, amount) {
+    if (!from || !to || reduceMotion()) return;
     const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
     if (!a.width || !b.width) return;
-    const cx = a.left + a.width / 2, cy = a.bottom - 12;
+    const cx = a.left + a.width / 2, cy = a.top + a.height / 2;
     const dx = b.left + b.width / 2 - cx, dy = b.top + b.height / 2 - cy;
     const groups = splitChips(amount).slice(0, 5);
     groups.forEach((g, i) => {
@@ -1424,6 +1473,76 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
       // 兜底：标签页切走时动画会暂停，onfinish 不触发，残留的固定层会拖慢合成器
       setTimeout(() => { if (wrap.isConnected) wrap.remove(); }, i * 55 + 560 + 700);
     });
+  }
+
+  /** 下注：从该座位飞一把筹码进底池 */
+  function betFly(host, seatIdx, amount) {
+    if (!host || !host.isConnected || reduceMotion()) return;
+    const from = seatEl(host, Table.current, seatIdx | 0);
+    const to = host.querySelector('.center .label') || host.querySelector('.center');
+    flyChips(from, to, amount);
+  }
+
+  /** 赢牌贺喜：赢家座位一圈金光、中央浮出所得、底池筹码飞向赢家 */
+  function winFx(host, st, v) {
+    if (!st) return;
+    if (!host || !host.isConnected || !v || !v.result) { st._fxKey = null; return; }
+    const r = v.result;
+    const key = (v.round == null ? '' : v.round) + '|' + (r.text || '');
+    if (st._fxKey === key) return;              // 结算面板停留几秒，不能反复放
+    st._fxKey = key;
+    if (reduceMotion()) return;
+    let winners = [];
+    if (Array.isArray(r.winners)) winners = r.winners.slice();
+    else if (typeof r.winner === 'number' && r.winner >= 0) winners = [r.winner];
+    if (!winners.length && r.text) {
+      (v.seats || []).forEach((s, i) => {
+        if (s && s.name && r.text.indexOf(s.name) === 0) winners.push(i);
+      });
+    }
+    if (!winners.length) return;
+    const gainOf = i => {
+      const d = r.delta;
+      if (!d) return 0;
+      if (Array.isArray(d)) return d[i] || 0;
+      if (typeof d === 'object') return d[i] || d[String(i)] || 0;
+      return 0;
+    };
+    const w = winners[0];
+    const el = seatEl(host, st, w);
+    if (el) {
+      el.classList.add('win');
+      setTimeout(() => { if (el.isConnected) el.classList.remove('win'); }, 1600);
+    }
+    const box = host.getBoundingClientRect();
+    if (!box.width) return;
+    const amount = gainOf(w);
+    const burst = document.createElement('div');
+    burst.className = 'winburst';
+    burst.innerHTML = amount > 0
+      ? '<span class="wb-k">赢得</span>' + U.num(amount)
+      : '<span class="wb-k">本手</span>赢';
+    // 浮字横向贴着赢家座位卡，纵向落在中央区顶端那片空白：不压公共牌、不压消息，
+    // 手机上也不会踩到下一行座位卡
+    let bx = box.left + box.width / 2, by = box.top + box.height * 0.5;
+    if (el) {
+      const s = el.getBoundingClientRect();
+      bx = s.left + s.width / 2;
+    }
+    const center = host.querySelector('.center');
+    const cr = center ? center.getBoundingClientRect() : null;
+    if (cr && cr.height > 60) by = cr.top + 24;
+    else if (el) {
+      const s = el.getBoundingClientRect();
+      by = (s.top + s.height / 2 < box.top + box.height / 2) ? (s.bottom + 22) : (s.top - 22);
+    }
+    burst.style.left = bx + 'px';
+    burst.style.top = by + 'px';
+    document.body.appendChild(burst);
+    requestAnimationFrame(() => burst.classList.add('go'));
+    setTimeout(() => { if (burst.isConnected) burst.remove(); }, 1750);
+    const from = host.querySelector('.center .label') || host.querySelector('.center');
+    if (el && from && amount > 0) flyChips(from, el, Math.min(amount, 2000));
   }
 
   function seatHTML(s) {
@@ -1475,6 +1594,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
     // 底池筹码飞行统一在「出手」处触发（Table.act / remoteAct / step），这里不再重复飞，
     // 否则同一次下注会飞两把筹码，看着像重影
     if (v && typeof v.pot === 'number') st._pot = v.pot;
+    winFx(host, st, v);                          // 结算：赢家金框 + 中央浮出所得 + 底池飞筹码
   }
 
   /* ---------- 公共小部件 ---------- */
@@ -2092,6 +2212,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
         PK.Chat.add(msg);
         PK.Chat.broadcast(msg);
         PK.Chat.maybeAI(text, /@|ai/i.test(text));
+        if (PK.Voice) PK.Voice.onChat(text);       // 座位上的电脑偶尔接一句
       }
       return;
     }
@@ -4143,6 +4264,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
       if (!s) {
         Chat.add({ name: '我', text: t, me: true });
         Chat.maybeAI(t, true);
+        if (PK.Voice) PK.Voice.onChat(t);
         return true;
       }
       const box = document.querySelector('#chat-text');
@@ -4152,6 +4274,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
         Chat.add(m);
         Chat.broadcast(m);
         Chat.maybeAI(t, true);
+        if (PK.Voice) PK.Voice.onChat(t);
         return true;
       }
       const m = { id: cid(), name: s.name, text: t, seat: s.seat, ts: Date.now() };
@@ -4172,12 +4295,21 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
       Chat.add(Object.assign({}, m, { me: false }));
     },
 
-    /** 房主/单机：AI 只在自己这一端生成一次，然后随广播下发 */
+    /** 一条消息：进留档 + 弹幕；房主端顺带广播全桌（座位上的电脑说话走这里） */
+    post(m) {
+      if (!m || !m.text) return false;
+      const ok = Chat.add(m);
+      if (ok) Chat.broadcast(m);
+      return ok;
+    },
+
+    /** 房主/单机：AI 只在自己这一端生成一次，然后随广播下发
+     *  只接被点名的话（说了「@」），不主动插话——牌桌上的话让座位上的电脑自己说 */
     maybeAI(text, direct) {
       if (!Chat.aiOn) return;
       const s = PK.Online && PK.Online.session;
       if (s && s.mode === 'client') return;                    // 客人等房主的 AI 回话
-      if (!direct && !/@|ai/i.test(text)) return;              // 别人的话只有点名才接
+      if (!/@|ai|机器人/i.test(text)) return;                  // 没点名不接
       if (Date.now() - Chat._lastAI < 1500) return;
       let ctx;
       try {
@@ -4319,6 +4451,191 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
 
   PK.Chat = Chat;
   PK.ChatAI = AI;
+})();
+
+
+/* ===== voice.js ===== */
+/* =====================================================================
+   牌桌上的 AI 说话：电脑座位自己开口，不是旁边一个陪聊机器人
+   - 出牌/下注时说一句自己的打算（跟、加、弃、出哪类牌）
+   - 结算时：赢了说运气、输了认一把、被别人的好牌压住也会说
+   - 句式按场景各有一组模板 + 槽位（注额、底池、张数），带最近去重，不重复同一句
+   - 只在房主/单机端生成一次，再随聊天广播下发，客人端不会各说一遍
+   ===================================================================== */
+(function () {
+  'use strict';
+  const { U } = PK;
+
+  const GAP = 6000;          // 两句之间至少隔这么久（毫秒）
+  const SEAT_GAP = 15000;    // 同一个座位至少隔这么久
+  const HAND_LINES = 2;      // 一手结束最多几句
+  const RECENT = 9;          // 记住最近说过的几句，避免复读
+
+  const BANK = {
+    fold: ['这手不跟了，省点筹码。', '弃了，位置不好。', '不划算，我撤。', '这手牌打不动。', '算了，留着看下一把。'],
+    check: ['过，先看看。', '我过，别急着开。', '先过一手，等你们动。', '这轮不要钱，过。'],
+    call: ['跟，看一张。', '跟到 {amt}，不算贵。', '跟了，翻牌再说。', '这点注我还能跟。', '跟上去看看什么牌。'],
+    raise: ['加一点，别都进来。', '提注到 {amt}，试试水。', '我加，压一压。', '抬到 {amt}，谁敢跟。', '这时候得加点，不然白给。'],
+    allin: ['全下了，拼一把。', '都推了，不磨了。', '我这把全进。', '梭了，输赢这一手。'],
+    play: ['出个小单张，试探一下。', '走这张，大牌留着。', '先拆小的，别急。', '这手得压着点出。', '手里还剩 {n} 张，够用。'],
+    pass: ['不要，你出。', '过，手里没大牌。', '接不住，过。', '这轮我不要。'],
+    win: ['这把真是运气。', '牌补得正好，运气站在我这边。', '没想到成了，赚了。', '险胜，手都在抖。', '这手能赢我自己都不信。', '刚好压你一头，运气。'],
+    lose: ['输了，这手不该跟。', '认了，下把再来。', '打得不好，我的问题。', '又送一把。', '这手亏得有点多。', '算了，翻篇。'],
+    lostTo: ['你这手硬。', '运气不错啊。', '好牌，服。', '被你压住了。'],
+    pressure: ['加这么狠？', '这个注有点大。', '你是真有牌还是唬我。', '这注下得我心里没底。'],
+    hello: ['在打牌，手上有牌就不多说了。', '来了，坐下打。', '这桌人挺齐。'],
+    mood: ['牌是这样，慢慢来。', '手气有起伏，别上头。', '这手不顺，下一手再看。', '稳住，别乱加。']
+  };
+
+  // 出牌类玩法的动作对象没有 key：有 cards 就是出牌，没有就是过
+  function actKey(a) {
+    if (!a || typeof a !== 'object') return '';
+    if (a.key) {
+      const k = String(a.key);
+      if (BANK[k]) return k;
+      if (k === 'bet' || k === 'raise') return 'raise';
+      if (k === 'pass') return 'pass';
+      if (k === 'hit') return 'call';
+      return '';
+    }
+    if (a.cards || a.card || a.play) return 'play';
+    if (a.pass) return 'pass';
+    return '';
+  }
+
+  const pick = (list, ctx, avoid) => {
+    const use = list.filter(s => avoid.indexOf(s) < 0);
+    const pool = use.length ? use : list;
+    const t = pool[Math.floor(Math.random() * pool.length)];
+    return t.replace('{amt}', ctx.amt || '0').replace('{pot}', ctx.pot || '0').replace('{n}', ctx.n || '0');
+  };
+
+  const Voice = {
+    on: true,
+    _recent: [], _seatAt: {}, _at: 0,
+
+    /** 该座位是不是电脑（联机远端座位是真人，不说话） */
+    isAI(st, seat) {
+      if (seat == null || seat === st.mySeat) return false;
+      if (st.remote && st.remote.has(seat)) return false;
+      if (st.opts && typeof st.opts.isAISeat === 'function') return !!st.opts.isAISeat(seat);
+      return true;
+    },
+    nameOf(st, seat) {
+      try { const s = (st.g.view(st.mySeat).seats || [])[seat]; return (s && s.name) || ('电脑 ' + seat); }
+      catch (e) { return '电脑 ' + seat; }
+    },
+    canSay(st, seat) {
+      if (!Voice.on) return false;
+      const now = Date.now();
+      if (now - Voice._at < GAP) return false;
+      if (now - (Voice._seatAt[seat] || 0) < SEAT_GAP) return false;
+      return true;
+    },
+    /** 说话：进聊天记录 + 弹幕；房主端顺带给全桌广播 */
+    say(st, seat, text) {
+      if (!text) return;
+      Voice._at = Date.now(); Voice._seatAt[seat] = Date.now();
+      Voice._recent.push(text);
+      if (Voice._recent.length > RECENT) Voice._recent.shift();
+      const m = { name: Voice.nameOf(st, seat), text: text.slice(0, 60), ai: true, seat: seat, ts: Date.now() };
+      if (PK.Chat) PK.Chat.post(m);
+    },
+
+    /** 电脑出完一手：按动作类型说一句自己的打算 */
+    onAct(st, seat, a, potBefore, potAfter) {
+      if (!st || st.mirror) return;
+      if (!Voice.isAI(st, seat)) return;
+      if (!Voice.canSay(st, seat)) return;
+      const key = actKey(a);
+      if (!key) return;
+      const chance = { fold: 0.4, check: 0.28, call: 0.5, raise: 0.62, allin: 0.85, play: 0.32, pass: 0.3 }[key] || 0;
+      if (Math.random() > chance) return;
+      let n = 0;
+      try { n = (st.g.view(st.mySeat).hand || []).length || 0; } catch (e) { }
+      const amt = (potAfter > potBefore) ? (potAfter - potBefore) : 0;
+      Voice.say(st, seat, pick(BANK[key], { amt: U.num(amt), pot: U.num(potAfter), n: n }, Voice._recent));
+    },
+
+    /** 一手打完：赢的说运气、输的认一把，旁观的说别人硬 */
+    onSync(st, v) {
+      if (!st || st.mirror || !Voice.on) return;
+      if (!v || typeof v !== 'object') return;
+      const scores = Voice.scoresOf(v);
+      if (!v.result) {                       // 新手牌：记下开手分数，清标记
+        if (scores) st._vScore = scores;
+        st._vSaid = false;
+        return;
+      }
+      if (st._vSaid) return;
+      st._vSaid = true;
+      const before = st._vScore || scores || [];
+      const delta = (scores && before.length === scores.length) ? scores.map((s, i) => s - (before[i] || 0)) : [];
+      const winners = Voice.winnersOf(v, delta);
+      let said = 0, saidWin = false;
+      for (let i = 0; i < 8 && said < HAND_LINES; i++) {
+        if (!Voice.isAI(st, i)) continue;
+        const isWin = winners.indexOf(i) >= 0;
+        const isLose = delta.length ? delta[i] < 0 : winners.length && !isWin;
+        if (isWin && !saidWin) {
+          if (Math.random() > 0.75) { Voice.say(st, i, pick(BANK.win, {}, Voice._recent)); said++; saidWin = true; }
+        } else if (isLose) {
+          if (Math.random() > 0.6) { Voice.say(st, i, pick(BANK.lose, {}, Voice._recent)); said++; }
+        }
+      }
+      // 谁都没开口时，让一个电脑夸一句赢家，别让结算冷冷清清
+      if (!said && winners.length) {
+        for (let i = 0; i < 8; i++) {
+          if (!Voice.isAI(st, i) || winners.indexOf(i) >= 0) continue;
+          const now = Date.now();
+          if (now - Voice._at < GAP || now - (Voice._seatAt[i] || 0) < SEAT_GAP) break;
+          Voice.say(st, i, pick(BANK.lostTo, {}, Voice._recent));
+          said++;
+          break;
+        }
+      }
+    },
+
+    /** 人说话时，偶尔有电脑接一句（不是每句都接） */
+    onChat(text) {
+      if (!Voice.on) return;
+      const st = PK.Table && PK.Table.current;
+      if (!st || st.mirror) return;
+      const t = String(text || '');
+      if (!t) return;
+      if (Math.random() > 0.32) return;
+      let seat = -1;
+      for (let i = 0; i < 8; i++) if (Voice.isAI(st, i)) { seat = i; break; }
+      if (seat < 0) return;
+      if (!Voice.canSay(st, seat)) return;
+      const bank = /你好|在吗|hi|hello|早|晚上好/i.test(t) ? BANK.hello
+        : /输|赢|运气|手气|好牌|烂牌|心态/.test(t) ? BANK.mood : null;
+      if (!bank) return;
+      Voice.say(st, seat, pick(bank, {}, Voice._recent));
+    },
+
+    /* ---------- 判定 ---------- */
+    scoresOf(v) {
+      if (Array.isArray(v.scores) && v.scores.length) return v.scores.slice();
+      if (Array.isArray(v.seats) && v.seats.length &&
+        v.seats.every(s => typeof s.score === 'number')) return v.seats.map(s => s.score);
+      return null;
+    },
+    winnersOf(v, delta) {
+      const r = v.result || {};
+      if (Array.isArray(r.winners) && r.winners.length) return r.winners.slice();
+      if (typeof r.winner === 'number' && r.winner >= 0) return [r.winner];
+      if (delta && delta.length) return delta.map((d, i) => d > 0 ? i : -1).filter(i => i >= 0);
+      return [];
+    },
+
+    /* 测试用：把语料摊开 */
+    bank() { return BANK; },
+    keyOf: actKey
+  };
+
+  PK.Voice = Voice;
+  PK.Voice._pick = pick;
 })();
 
 
@@ -5813,7 +6130,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
   const PLATFORM = {
     name: '牌桌',
     sub: '同事牌局平台',
-    version: '1.0.27'
+    version: '1.0.28'
   };
 
   function setTop(title, sub) {
@@ -6124,6 +6441,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
 
       '<h3 style="font-size:13.5px;margin:18px 0 7px;padding-left:9px;border-left:3px solid var(--gold2)">更新记录</h3>' +
       '<div style="font-size:12.5px;color:var(--ink2);line-height:1.95">' +
+      '<div><b>1.0.28</b> · 2026-12-30<br>聊天里的说话人改成牌桌上真正在打的那几个电脑座位，不再是旁边一个陪聊机器人。电脑每次出手按自己的动作说一句打算——弃牌说这手不跟、跟注说跟到多少、加注说提注压一压、全下说梭了、出牌说先走小的、要不起说过，句子会带上真实注额与手上剩几张；一手结束按输赢给反应，赢的说运气好、险胜手都在抖，输的说这手不该跟、下把再来，自己没赢也会夸一句对家牌硬。每类动作各有一组十来句模板加槽位，全局记最近说过的九句、同一座位隔十五秒、整桌隔六秒，不会同一句话连着刷；一手最多两句。人说话时偶尔有电脑接一句（寒暄、聊手气一类），带 @ 问牌才由规则助手回答，平时不再主动插话。联机仍只在房主端生成一次再随聊天广播下发，客人端不会各说一遍。读秒条改成常驻：以前轮到人时出现、电脑出手时整条消失，信息列的高度跟着跳，牌桌和下面的卡片都跟着挪；现在框一直在、高度固定，只在「轮到你 · 读秒 N 秒」「等 某座位 出牌 · 读秒 N 秒」「电脑出手 · 不读秒」之间换字，页面不再被推来推去。新增赢牌贺喜：一手结算时赢家座位走一圈金光，牌桌中央浮出「赢得 数量」并淡出，底池筹码飞向赢家座位，全部是一次性动画，放完即移除，不做常驻合成层；系统开了减少动效时自动不放。</div>' +
       '<div><b>1.0.27</b> · 2026-12-30<br>加聊天、弹幕与本地 AI 接话：牌桌右侧信息列最上面是聊天卡片，房间页房卡下面也有同一张卡片，单机与联机都能用。说话按回车或「发送」，一条最多 80 字，进房后按房间码各自留档，重进还在。每条消息会在牌桌中央空白带飘一条弹幕，字号与轨道数随宽度自动收，弹幕不盖手牌、按钮，也不改牌桌布局；「弹幕 开/关」可以关掉。联机时房主是中转：客人的话发到房主，房主记一笔再广播给全桌，自己发的那条只显示一次。AI 是本地规则引擎，不联网也不调模型：问牌型大小按玩法给一句规则，问胜率用抽样粗算（德州对一名随机对手 120 次、炸金花同样），问怎么打按手牌给一句建议，问几点、问几个人、寒暄、抱怨手气各有短句，纯陈述不接话；别人的话要带 @AI 才接，房主端生成一次再随广播下发，不会各端各回一遍。手机上聊天改成底部抽屉，右下角「聊天」按钮开合。</div>' +
       '<div><b>1.0.26</b> · 2026-12-30<br>压掉出牌阶段的合成与重绘开销（鼠标拖影、光标发滞）：顶部标题条去掉毛玻璃（sticky 加模糊会随每次重绘重新算一遍整条背景）；发牌动画不再给每张牌常驻 will-change，牌多时不会挂着一堆合成层；底池筹码原来同一次下注会飞两把（出手处飞一次、重画时按底池差又飞一次），现在只在出手处飞一把，重画时不再重复；筹码飞行加兜底清理，标签页切走导致动画不结束时不会留下固定层；联机客人端与房主端收到与上次完全相同的视图不再整桌重建，读秒条秒数没变也不再写 DOM。</div>' +
       '<div><b>1.0.25</b> · 2026-12-30<br>取消结算后「查看」别人手牌：上一版除了牌背，还在别人那一列放了「查看」，谁都能把别人的弃牌、未摊牌翻开。现在没有这个入口，别人的牌只能等牌的主人自己点「示牌」才对全桌亮出；自己那一列的「示牌」保留，别人的列只剩牌背与「弃牌 / 未摊牌」。</div>' +
