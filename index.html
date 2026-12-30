@@ -708,7 +708,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
       <a href="#/about" data-nav="about"><span class="dot"></span>关于平台</a>
     </nav>
     <div class="side-foot">
-      <span style="color:var(--ink3)">v1.0.24</span>
+      <span style="color:var(--ink3)">v1.0.25</span>
     </div>
   </aside>
   <div class="main">
@@ -1196,8 +1196,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
         act: (s, a) => { send('act', { a }); return true; },   // 动作必须放在 a 字段里，房主读 m.a
         newHand: () => { send('again'); return true; },
         buyIn: () => { send('buyin'); return true; },          // 补码由房主那边的引擎执行
-        show: () => { send('show'); return true; },            // 示牌 / 申请查看同样由房主落地
-        peek: target => { send('peek', { target }); return true; },
+        show: () => { send('show'); return true; },            // 示牌由房主落地
         result: () => (st.wire && st.wire.v && st.wire.v.result) || null,
         // 渲染器会读 g.state（盲注、轮次、已收分等）；客人端没有引擎，给一份只读底子
         state: { SB: 10, BB: 20, turn: 0, hands: [], players: [] }
@@ -1261,7 +1260,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
       if (st.hooks.onClear) st.hooks.onClear(st);
       return true;
     },
-    /** 结算后主动示牌：把自己的手牌亮给这一桌所有人 */
+    /** 结算后主动示牌：把自己的手牌亮给这一桌所有人（别人的牌不能主动翻开） */
     show(seat) {
       const st = Table.current;
       if (!st || st.dead) return false;
@@ -1270,17 +1269,6 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
       const ok = st.g.show(seat == null ? st.mySeat : seat);
       if (!ok) return false;
       st.pushLog('主动示牌');
-      st.sync();
-      return true;
-    },
-    /** 结算后申请查看某人的牌：只对自己亮，被看的人和其他人仍只看到牌背 */
-    peek(target, viewer) {
-      const st = Table.current;
-      if (!st || st.dead) return false;
-      if (st.mirror) return st.g.peek ? st.g.peek(target) : false;
-      if (!st.g.peek) return false;
-      const ok = st.g.peek(viewer == null ? st.mySeat : viewer, target);
-      if (!ok) return false;
       st.sync();
       return true;
     },
@@ -2055,12 +2043,11 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
       if (!p || !st || st.dead) return;
       if (!PK.Table.buyIn(p.seat)) reply({ t: 'err', why: '补码没成功，再点一次' });
     }
-    if (m.t === 'show' || m.t === 'peek') {
+    if (m.t === 'show') {
       const p = s.roster.find(r => r.pid === m.pid);
       const st = s.st;
       if (!p || !st || st.dead) return;
-      const ok = m.t === 'show' ? PK.Table.show(p.seat) : PK.Table.peek(m.target, p.seat);
-      if (!ok) reply({ t: 'err', why: m.t === 'show' ? '示牌没成功，再点一次' : '看牌没成功，再点一次' });
+      if (!PK.Table.show(p.seat)) reply({ t: 'err', why: '示牌没成功，再点一次' });
     }
   }
 
@@ -3021,15 +3008,14 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
     return h.ev || '未摊牌';
   }
   /** 结算后的看牌口径（视图里按座位裁一次，客人拿不到没权限的牌）：
-      自己的牌自己看；真摊牌（sd）的牌摊牌时本来就亮着；本人主动示牌（show）后所有人可看；
-      申请查看（peek）只对申请人亮。其余弃牌 / 没摊牌的一律只给牌背。 */
+      自己的牌自己看；真摊牌（sd）的牌摊牌时本来就亮着；本人主动示牌（show）后所有人可看。
+      谁的牌都不许别人主动翻开：其余弃牌 / 没摊牌的一律只给牌背，等本人自己示牌。 */
   function gateResult(r, seat) {
     if (!r) return r;
     const hands = (r.hands || []).map((h, i) => {
       const mine = i === seat;
       const sd = !!h.sd, show = !!h.show;
-      const peeked = (h.peek || []).indexOf(seat) >= 0;
-      const open = mine || sd || show || peeked;   // 这一份视图里要不要给牌面
+      const open = mine || sd || show;            // 这一份视图里要不要给牌面
       return {
         seat: i, name: h.name, folded: !!h.folded, mine, sd, show, open,
         hidden: !!(h.hole && h.hole.length) && !sd && !show,   // 还没对全桌亮出来
@@ -3039,20 +3025,12 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
     });
     return { winners: r.winners, text: r.text, delta: r.delta, pot: r.pot, board: r.board, hands };
   }
-  /** 给「结算后看牌」的引擎（德州 / 炸金花）挂上示牌与申请查看 */
+  /** 给「结算后看牌」的引擎（德州 / 炸金花）挂上主动示牌；没有查看别人牌的接口 */
   function bindReveal(g, st) {
     g.show = function (seat) {
       const h = st.result && st.result.hands && st.result.hands[seat];
       if (!h || h.show) return false;
       h.show = true;
-      return true;
-    };
-    g.peek = function (seat, target) {
-      const h = st.result && st.result.hands && st.result.hands[target];
-      if (!h || target === seat) return false;
-      h.peek = h.peek || [];
-      if (h.peek.indexOf(seat) >= 0) return false;
-      h.peek.push(seat);
       return true;
     };
   }
@@ -3217,7 +3195,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
         hands: st.players.map((p, i) => ({
           name: p.name, hole: p.hole.slice(), folded: !!p.folded, ev: p.eval ? p.eval.name : '',
           sd: !p.folded && !!p.eval,          // 真摊牌：摊牌环节本来就亮着的牌
-          show: false, peek: []
+          show: false
         })) };
       st.msg = text;
       return true;
@@ -3559,7 +3537,6 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
             : h.hole.map(id => C.html(id, 'sm')).join('')) + '</div>' +
           '<div class="sd-ev">' + PK.U.esc(sdLabel(h)) + '</div>' +
           (h.hidden && h.mine ? '<button class="btn sm sd-more" data-act="show">示牌</button>' : '') +
-          (h.hidden && !h.mine && !h.open ? '<button class="btn sm sd-more" data-act="peek" data-seat="' + h.seat + '">查看</button>' : '') +
           '</div>').join('') + '</div>'
         : '') +
       '</div>' +
@@ -3606,7 +3583,6 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
           }
         } else if (a === 'back') PK.Router.go('#/home');
         else if (a === 'show') PK.Table.show();
-        else if (a === 'peek') PK.Table.peek(Number(b.dataset.seat));
         else PK.Table.act({ key: a });
       });
     });
@@ -3718,7 +3694,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
         hands: st.players.map((q, i) => ({
           name: q.name, hole: q.hole.slice(), ev: eval3(q.hole).name, folded: q.folded,
           sd: !!st.shown && !q.folded,         // 真亮牌比大小时才亮牌面
-          show: false, peek: []
+          show: false
         }))
       };
       st.msg = st.result.text;
@@ -3841,7 +3817,6 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
         (h.hidden && !h.open ? [0, 1, 2].map(() => C.back('xs')).join('') : h.hole.map(id => C.html(id, 'xs')).join('')) + '</div>' +
         '<div style="font-size:10.5px;color:var(--ink3);margin-top:3px">' + PK.U.esc(h.name) + ' · ' + PK.U.esc(sdLabel(h)) + '</div>' +
         (h.hidden && h.mine ? '<button class="btn sm sd-more" data-act="show">示牌</button>' : '') +
-        (h.hidden && !h.mine && !h.open ? '<button class="btn sm sd-more" data-act="peek" data-seat="' + h.seat + '">查看</button>' : '') +
         '</div>').join('')
         : '<span class="muted" style="font-size:12.5px">' + (v.looked ? '已看牌' : '闷牌中，可先看牌') + '</span>') +
       '</div>' +
@@ -3880,7 +3855,6 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
         if (a === 'again') { st.g.newHand(); st.step(560); }
         else if (a === 'back') PK.Router.go('#/home');
         else if (a === 'show') PK.Table.show();
-        else if (a === 'peek') PK.Table.peek(Number(b.dataset.seat));
         else PK.Table.act({ key: a });
       });
     });
@@ -5394,7 +5368,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
   const PLATFORM = {
     name: '牌桌',
     sub: '同事牌局平台',
-    version: '1.0.24'
+    version: '1.0.25'
   };
 
   function setTop(title, sub) {
@@ -5705,6 +5679,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
 
       '<h3 style="font-size:13.5px;margin:18px 0 7px;padding-left:9px;border-left:3px solid var(--gold2)">更新记录</h3>' +
       '<div style="font-size:12.5px;color:var(--ink2);line-height:1.95">' +
+      '<div><b>1.0.25</b> · 2026-12-30<br>取消结算后「查看」别人手牌：上一版除了牌背，还在别人那一列放了「查看」，谁都能把别人的弃牌、未摊牌翻开。现在没有这个入口，别人的牌只能等牌的主人自己点「示牌」才对全桌亮出；自己那一列的「示牌」保留，别人的列只剩牌背与「弃牌 / 未摊牌」。</div>' +
       '<div><b>1.0.24</b> · 2026-12-30<br>结算后不再把弃牌和没摊牌的牌翻开：以前一手结束，摊牌区把所有拿到牌的座位的手牌全亮出来，弃牌的也亮着。现在只有真摊牌（摊牌比大小）的人的牌是亮的，其余弃牌、没摊牌的只显示牌背加一句「弃牌 / 未摊牌」，牌型也不透出来。要露牌有两个口子：自己那一列有「示牌」，点了这一桌都能看到；别人那一列有「查看」，点了只对自己亮，其他人仍是牌背。炸金花同样处理：叫牌达上限亮牌比大小才亮牌，只剩一家收池时赢家的牌不亮、结算文案也不再写牌型。联机时每家只收到自己有权限看的牌，示牌与查看由房主那片牌桌落地后再推视图。新增看牌权限单测 274 项断言。</div>' +
       '<div><b>1.0.23</b> · 2026-12-29<br>修「出牌或操作后电脑端页面会往上跳」：以前牌桌页靠整页滚动，四条规则条占掉顶部三百多像素；手牌一多、轮到你那条一出现，整页高度就变，浏览器把滚动位置一收，视线里的牌桌就往上窜。现在桌面牌桌也锁在一屏里——顶部标题之下就是牌桌，整页不再滚动，牌桌左列撑满可用高度（空出的竖向空间由中央区域吸收），出牌、换轮次、手牌增减都只重画牌桌内部，页面不动。右侧原来空着的那条改成信息列：四条规则条（换庄、AI 强度、出牌节奏、读秒）和「轮到你 · 读秒」都移到这一列，下面接牌局信息、计分板、牌型大小，列内容超长时只在这一列里滚动。中等宽度（761–1080）自动改回单列：规则条在顶部、牌桌居中、信息栏排到牌桌下方，页面在这一档按列内滚动。手机端不变：规则条一行横滑、牌桌锁一屏、手牌与按钮贴底。</div>' +
       '<div style="margin-top:8px"><b>1.0.22</b> · 2026-12-29<br>德州加补码与退场：以前筹码输光会被悄悄补回起始筹码，既看不出谁破产、也说不清输赢。现在筹码归零的座位这一手直接退场——不发牌、不交盲注、座位卡标「退场」、计分板该行也标「退场」，轮次只在还有筹码的座位之间推进；电脑座位归零自动补码并记一次，牌局不停。自己的筹码归零时手牌区变成一条「筹码 0 · 已退场」加一颗「补 1000」按钮（结算面板里也有同一颗），补完从下一局重新入座；全场只剩一家有筹码时不再空转，直接给出「补码后可继续」。右侧「筹码」面板改名「计分板」，每家一行显示累计分与补码次数，底部写明补码规则：筹码归零即退场、点补码回到 1000、从下一局算、每补一次记一次、电脑自动补。联机时客人补码由房主那边的引擎执行，回执与视图照常推送。新增 19 条退场与补码单测。</div>' +
