@@ -691,6 +691,39 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
   .rm-code{font-size:20px;letter-spacing:3px}
 }
 
+/* ===== 聊天与弹幕 =====
+   弹幕只占牌桌中央一带，绝对定位在 .tbl-page 上，不改桌面布局、不挡手牌与按钮 */
+.chat-card{display:flex;flex-direction:column;gap:8px;padding:10px 11px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 14px -13px rgba(28,20,50,.5)}
+.chat-head{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink2)}
+.chat-head b{font-weight:600;color:var(--ink)}
+.chat-head .btns{margin-left:auto;display:flex;gap:6px}
+.chat-head .chip{font-size:11px;padding:2px 8px}
+.chat-list{height:148px;overflow-y:auto;display:flex;flex-direction:column;gap:3px;font-size:12.5px;line-height:1.62;color:var(--ink2);scrollbar-width:thin}
+.chat-line b{color:var(--purple);font-weight:600;margin-right:5px}
+.chat-line.me b{color:var(--ink3)}
+.chat-line.ai b{color:var(--gold2)}
+.chat-in{display:flex;gap:6px}
+.chat-in input{flex:1;min-width:0;height:30px;border:1px solid var(--line);border-radius:8px;padding:0 9px;font:inherit;font-size:12.5px;color:var(--ink);background:#fff}
+.chat-in input:focus{outline:none;border-color:var(--purple2);box-shadow:0 0 0 3px var(--purple-soft)}
+.chat-in .btn{flex:0 0 auto}
+.dm-layer{position:absolute;left:0;top:0;width:100%;overflow:hidden;pointer-events:none;z-index:40}
+.dm{position:absolute;left:0;top:0;white-space:nowrap;font-size:12.5px;line-height:1.5;color:#fff;background:rgba(42,32,68,.58);padding:2px 9px;border-radius:999px}
+.dm b{font-weight:600;margin-right:5px}
+.dm.ai{background:rgba(112,86,20,.7)}
+.chat-fab{display:none}
+.chat-sheet-close{display:none}
+@media (max-width:760px){
+  #chat-panel.sheet{position:fixed;left:0;right:0;bottom:0;z-index:130;display:none;background:#fff;border-top:1px solid var(--line);border-radius:12px 12px 0 0;padding:8px 10px calc(8px + env(safe-area-inset-bottom));box-shadow:0 -10px 30px -18px rgba(28,20,50,.5)}
+  #chat-panel.sheet.on{display:block}
+  #chat-panel.sheet .chat-list{height:34vh}
+  #chat-panel.sheet .chat-head{padding-right:46px}
+  .chat-fab{display:block;position:fixed;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:120;background:#fff;color:var(--purple);border:1px solid var(--purple-line);border-radius:999px;padding:7px 13px;font-size:12px;box-shadow:0 6px 14px -10px rgba(28,20,50,.6)}
+  .chat-sheet-close{display:block;position:absolute;right:10px;top:8px;font-size:11.5px;color:var(--ink3);background:none;border:none;padding:2px 6px}
+  .dm-layer{height:54px}
+  .dm{font-size:12px;padding:2px 8px}
+}
+
+
 </style>
 </head>
 <body>
@@ -708,7 +741,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
       <a href="#/about" data-nav="about"><span class="dot"></span>关于平台</a>
     </nav>
     <div class="side-foot">
-      <span style="color:var(--ink3)">v1.0.26</span>
+      <span style="color:var(--ink3)">v1.0.27</span>
     </div>
   </aside>
   <div class="main">
@@ -1834,6 +1867,8 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
         } else if (m.t === 'pong') {
           s.lat = Date.now() - m.ts;
           if (s.cbs.onStatus) s.cbs.onStatus(s);
+        } else if (m.t === 'chat') {
+          if (PK.Chat) PK.Chat.onWire(m.m);           // 房主把全桌的话广播在这里
         } else if (m.t === 'err') {
           s.pendingAct = false;                       // 被拒就解锁，让客人能立刻重试
           if (s.cbs.onError) s.cbs.onError(s, m.why || '被拒绝');
@@ -2039,6 +2074,24 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
       } else if (st.g.done()) {
         st.g.newHand();
         st.step(560);
+      }
+      return;
+    }
+    if (m.t === 'chat') {
+      // 客人的话：房主记一笔、广播给全桌（含房主自己与发话人），再决定要不要 AI 接一句
+      const p = s.roster.find(r => r.pid === m.pid);
+      if (!p) return;
+      const src = m.m || {};
+      const text = (PK.Chat ? PK.Chat.clean(src.text || m.text || '') : '');
+      if (!text) return;
+      const msg = {
+        id: src.id || ('h' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)),
+        name: p.name, text, seat: p.seat, ts: Date.now()
+      };
+      if (PK.Chat) {
+        PK.Chat.add(msg);
+        PK.Chat.broadcast(msg);
+        PK.Chat.maybeAI(text, /@|ai/i.test(text));
       }
       return;
     }
@@ -3882,6 +3935,393 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
 })();
 
 
+/* ===== chat.js ===== */
+/* =====================================================================
+   聊天与弹幕：房间内聊天框 + 牌桌弹幕 + 本地 AI 接话
+   - 单机、联机都能用；联机时房主是中转站：客人的话经房主广播给全桌
+   - 弹幕只画在牌桌中央一带，不挡手牌、按钮，也不改桌面布局
+   - AI 是本地规则引擎（无后端、不联网模型），只根据牌桌状态与关键词回一句
+   ===================================================================== */
+(function () {
+  'use strict';
+  const { U, C, LS } = PK;
+
+  const MAX_LOG = 120;          // 本地留档条数
+  const MAX_TEXT = 80;          // 单条字数上限
+  const LANES = 5;              // 弹幕轨道数
+  const SPEED = 132;            // 弹幕速度 px/s
+
+  /* ---------- 文案清洗：去标签、压空白、限长 ---------- */
+  function clean(s) {
+    return String(s == null ? '' : s)
+      .replace(/<[^>]*>/g, '')
+      .replace(/[\r\n\t]+/g, ' ')
+      .replace(/\s{2,}/g, ' ')
+      .trim()
+      .slice(0, MAX_TEXT);
+  }
+  const cid = () => 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+  /* ---------- 本地 AI：规则命中 + 牌面状态 ---------- */
+  const AI = (function () {
+    const POKER = () => PK.Poker || {};
+
+    /** 德州：对一名随机对手的粗略胜率（抽样，不是精确解） */
+    function texasOdds(view, runs) {
+      const mine = (view.myHole || []).slice();
+      if (mine.length < 2) return null;
+      const board = (view.board || []).slice();
+      const used = new Set(mine.concat(board));
+      const pool = C.deck(1, false).filter(c => !used.has(c));
+      const need = 2 + (5 - board.length);
+      if (pool.length < need) return null;
+      const P = POKER(), bestOf = P.bestOf, cmpEv = P.cmpEv;
+      if (!bestOf || !cmpEv) return null;
+      let win = 0, tie = 0;
+      for (let i = 0; i < runs; i++) {
+        for (let k = 0; k < need; k++) {
+          const j = k + Math.floor(Math.random() * (pool.length - k));
+          const t = pool[k]; pool[k] = pool[j]; pool[j] = t;
+        }
+        const extra = pool.slice(2, 2 + (5 - board.length));
+        const full = board.concat(extra);
+        const me = bestOf(mine.concat(full)), op = bestOf(pool.slice(0, 2).concat(full));
+        const d = cmpEv(me, op);
+        if (d > 0) win++; else if (d === 0) tie++;
+      }
+      return Math.round((win + tie * 0.5) / runs * 100);
+    }
+
+    /** 炸金花：三张对一名随机对手的粗略胜率 */
+    function zjhOdds(view, runs) {
+      const mine = (view.myHole || []).slice();
+      if (mine.length < 3) return null;
+      const P = POKER(), eval3 = P.eval3, cmp3 = P.cmp3;
+      if (!eval3 || !cmp3) return null;
+      const used = new Set(mine);
+      const pool = C.deck(1, false).filter(c => !used.has(c));
+      let win = 0, tie = 0;
+      for (let i = 0; i < runs; i++) {
+        for (let k = 0; k < 3; k++) {
+          const j = k + Math.floor(Math.random() * (pool.length - k));
+          const t = pool[k]; pool[k] = pool[j]; pool[j] = t;
+        }
+        const d = cmp3(eval3(mine), eval3(pool.slice(0, 3)));
+        if (d > 0) win++; else if (d === 0) tie++;
+      }
+      return Math.round((win + tie * 0.5) / runs * 100);
+    }
+
+    const RULES = {
+      texas: '德州：每人两张底牌加五张公共牌，比成牌大小（同花顺>四条>葫芦>同花>顺子>三条>两对>一对>高牌），一轮下注一圈后进下一条街。',
+      zjh: '炸金花：三张比大小，豹子>顺金>金花>顺子>对子>单张；每轮可看牌、跟注、加注、比牌或弃牌。',
+      ddz: '斗地主：三人局，地主多三张底牌；单张、对子、三张、顺子、连对、飞机、炸弹、王炸，谁先出完谁赢。',
+      pdk: '跑得快：三人局，先出完赢；单张到顺子都能出，出牌必须比上家大。',
+      dcd: '大老二：四人局，2 最大、3 最小，五张同花顺最大，谁先出完谁赢。',
+      gd: '掼蛋：四人两两组队，同队先出完算赢，红桃级牌是逢人配。',
+      wsk: '十三水：四人局，十三张分头道三道尾道比大小，三道全赢才算通吃。',
+      hearts: '红心：谁吃到的红心多谁失分，尽量把红心与黑桃 Q 推给别人。',
+      gongzhu: '拱猪：黑桃 Q 是猪、方块 J 是羊，红心加分、猪扣分，比总分。',
+      nn: '牛牛：五张牌拼十，剩下的点数取个位比大小，牛牛最大。',
+      bj: '二十一点：点数加到 21 为止，超过就爆牌，庄家 17 点停牌。'
+    };
+
+    const CHAT_HELLO = ['在，牌桌上见。', '来了，坐下再说。', '在打牌，手上有牌就不多说了。'];
+    const CHAT_MOOD = ['牌是这样，慢慢来。', '这手不顺，下一手再看。', '手气有起伏，别上头。'];
+    const CHAT_THANKS = ['不客气。', '小事，接着打。'];
+    const CHAT_ASK = ['问点具体的：牌型大小、我这手怎么打、胜率多少。'];
+
+    const pick = a => a[Math.floor(Math.random() * a.length)];
+
+    function advice(gid, view) {
+      const v = view || {};
+      if (gid === 'texas' || gid === 'zjh') {
+        const h = (v.myHole || []).map(C.rank);
+        if (!h.length) return '还没发到手牌，等发牌。';
+        if (gid === 'zjh') {
+          if (h.length < 3) return '还没看牌，先看牌再决定跟不跟。';
+          const rs = h.slice().sort((a, b) => b - a);
+          if (rs[0] === rs[1] && rs[1] === rs[2]) return '三条在手，可以加注逼人比牌。';
+          if (rs[0] >= 12 && rs[1] >= 10) return '高张不错，小注跟，被大加就弃。';
+          return '这手偏小，别硬顶大注。';
+        }
+        if (h.length < 2) return '还没发到手牌，等发牌。';
+        const pair = h[0] === h[1];
+        const suited = C.suit((v.myHole || [])[0]) === C.suit((v.myHole || [])[1]);
+        const gap = Math.abs(h[0] - h[1]);
+        if (pair) return h[0] >= 10 ? '口袋大对，可以打得凶一点。' : '口袋小对，翻牌不中就撤。';
+        if (suited && gap <= 4) return '同花连张，看翻牌划算，被大注逼就弃。';
+        if (h[0] >= 13 && h[1] >= 11) return '两张高张，跟小注可以，别追大注。';
+        return '这手偏弱，前位别主动开，被加注就弃。';
+      }
+      if (gid === 'hearts') return '能不吃红心就别吃，黑桃 Q 千万别落在自己手上。';
+      if (gid === 'gongzhu') return '猪往外推，羊和红心看情况收。';
+      if (gid === 'nn') return '押注别超过底池一半，牌型一般就小注。';
+      if (gid === 'bj') return '16 点以下要牌，17 点以上停牌。';
+      const n = ((v.hand || []).length) || 0;
+      if (n) return '手上有 ' + n + ' 张，先走小单张，大牌留到最后收。';
+      return '顺着牌型走，别把大牌拆开。';
+    }
+
+    function reply(text, ctx) {
+      const t = String(text || '');
+      const gid = (ctx && ctx.gid) || '';
+      const v = (ctx && ctx.view) || {};
+      const ask = /[?？]|吗|呢|怎么|为什么|多少|几|要不要|能不能/;
+
+      if (/规则|牌型|怎么玩|大小顺序|玩法/.test(t)) return RULES[gid] || '这桌的规则在右侧「牌型大小」里。';
+      if (/胜率|赢面|概率|赔率/.test(t)) {
+        const o = gid === 'texas' ? texasOdds(v, 120) : (gid === 'zjh' ? zjhOdds(v, 120) : null);
+        if (o == null) return '这个玩法不比牌力，看的是谁先走完。';
+        return '对一名随机对手，胜率大约 ' + o + '%（120 次抽样，仅参考）。';
+      }
+      if (/怎么打|建议|要不要|该不该|跟不跟|加不加|出哪张|怎么办/.test(t)) return advice(gid, v);
+      if (/几点|时间/.test(t)) {
+        const d = new Date();
+        return '现在 ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + '。';
+      }
+      if (/几个人|谁在|都有谁|座位|谁打/.test(t)) {
+        const names = ((v.seats || []).map(s => s.name).filter(Boolean));
+        return names.length ? '这一桌：' + names.join('、') + '。' : '这一桌还没坐满。';
+      }
+      if (/谢谢|多谢|辛苦/.test(t)) return pick(CHAT_THANKS);
+      if (/你好|在吗|hi|hello|早|晚上好|在不在/i.test(t)) return pick(CHAT_HELLO);
+      if (/赢|输|运气|手气|好牌|烂牌|气死|心态/.test(t)) return pick(CHAT_MOOD);
+      if (ask.test(t)) return pick(CHAT_ASK);
+      return null;                                // 纯陈述不接话，免得刷屏
+    }
+
+    return { reply, texasOdds, zjhOdds, advice };
+  })();
+
+  /* ---------- 聊天状态 ---------- */
+  const Chat = {
+    log: [], key: 'local', aiOn: true, dmOn: true, _lane: 0, _lastAI: 0, _lastInput: '',
+    MAX_LOG, clean,
+
+    /** 会话切换：房间码 / local，各自留档 */
+    useRoom(room) {
+      const key = room ? ('chat:' + room) : 'chat:local';
+      if (Chat.key === key && Chat.log.length) { Chat.refresh(); return; }
+      Chat.key = key;
+      const old = LS.get(key, []);
+      Chat.log = Array.isArray(old) ? old.filter(m => m && m.text).slice(-MAX_LOG) : [];
+      Chat.refresh();
+    },
+    save() { try { LS.set(Chat.key, Chat.log.slice(-MAX_LOG)); } catch (e) { } },
+
+    ids() { return new Set(Chat.log.map(m => m.id)); },
+
+    add(msg) {
+      if (!msg || !msg.text) return false;
+      if (msg.id && Chat.log.some(m => m.id === msg.id)) return false;
+      Chat.log.push({
+        id: msg.id || cid(), name: clean(msg.name || '我').slice(0, 8) || '我',
+        text: clean(msg.text), ai: !!msg.ai, me: !!msg.me, seat: msg.seat == null ? null : msg.seat,
+        ts: msg.ts || Date.now()
+      });
+      if (Chat.log.length > MAX_LOG) Chat.log = Chat.log.slice(-MAX_LOG);
+      Chat.save(); Chat.refresh(); Chat.danmaku(msg);
+      return true;
+    },
+
+    refresh() {
+      Array.prototype.forEach.call(document.querySelectorAll('.chat-list'), box => {
+        box.innerHTML = Chat.log.map(m =>
+          '<div class="chat-line' + (m.ai ? ' ai' : '') + (m.me ? ' me' : '') + '">' +
+          '<b>' + U.esc(m.name) + '</b>' + U.esc(m.text) + '</div>').join('');
+        box.scrollTop = box.scrollHeight;
+      });
+    },
+
+    /** 我发一句话：单机直接落本地；联机时客人发报文、房主广播 */
+    say(text) {
+      const t = clean(text);
+      if (!t) return false;
+      Chat._lastInput = t;
+      const s = PK.Online && PK.Online.session;
+      if (!s) {
+        Chat.add({ name: '我', text: t, me: true });
+        Chat.maybeAI(t, true);
+        return true;
+      }
+      const box = document.querySelector('#chat-text');
+      if (box) box.value = '';
+      if (s.mode === 'host') {
+        const m = { id: cid(), name: s.name, text: t, seat: 0, ts: Date.now() };
+        Chat.add(m);
+        Chat.broadcast(m);
+        Chat.maybeAI(t, true);
+        return true;
+      }
+      const m = { id: cid(), name: s.name, text: t, seat: s.seat, ts: Date.now() };
+      Chat.add(m);
+      if (PK.Online.send('chat', { m })) return true;
+      return false;
+    },
+
+    /** 房主：把一条消息发给全桌（含自己） */
+    broadcast(m) {
+      const s = PK.Online && PK.Online.session;
+      if (!s || s.mode !== 'host' || !s._mq || !s._mq.open) return;
+      s._mq.pub(PK.Net.topic(s.room, 'a'), PK.Net.wrap(s.room, { t: 'chat', m }));
+    },
+    /** 客人：收到房主广播的一条消息 */
+    onWire(m) {
+      if (!m || !m.text) return;
+      Chat.add(Object.assign({}, m, { me: false }));
+    },
+
+    /** 房主/单机：AI 只在自己这一端生成一次，然后随广播下发 */
+    maybeAI(text, direct) {
+      if (!Chat.aiOn) return;
+      const s = PK.Online && PK.Online.session;
+      if (s && s.mode === 'client') return;                    // 客人等房主的 AI 回话
+      if (!direct && !/@|ai/i.test(text)) return;              // 别人的话只有点名才接
+      if (Date.now() - Chat._lastAI < 1500) return;
+      let ctx;
+      try {
+        const st = PK.Table.current;
+        ctx = st ? { gid: st.gameId, view: st.g.view(st.mySeat) || {} } : {};
+      } catch (e) { ctx = {}; }
+      const r = AI.reply(text, ctx);
+      if (!r) return;
+      Chat._lastAI = Date.now();
+      setTimeout(() => {
+        const m = { id: cid(), name: 'AI', text: r, ai: true, seat: null, ts: Date.now() };
+        Chat.add(m);
+        Chat.broadcast(m);
+      }, 420 + Math.floor(Math.random() * 420));
+    },
+
+    /* ---------- 弹幕 ---------- */
+    layer() {
+      if (!/^#\/table\//.test(location.hash || '')) return null;
+      const host = document.querySelector('#table-host');
+      const wrap = host && host.parentElement;
+      if (!wrap) return null;
+      if (window.getComputedStyle(wrap).position === 'static') wrap.style.position = 'relative';
+      let lay = wrap.querySelector('.dm-layer');
+      if (!lay) { lay = document.createElement('div'); lay.className = 'dm-layer'; wrap.appendChild(lay); }
+      // 只盖在牌桌那一片上，别飞到右侧规则/聊天列去；竖向压在中央空白带
+      const phone = window.innerWidth <= 760;
+      const w = host.offsetWidth || 800;
+      const h = host.offsetHeight || 420;
+      lay.style.left = (host.offsetLeft || 0) + 'px';
+      lay.style.width = w + 'px';
+      lay.style.top = ((host.offsetTop || 0) + Math.round(h * (phone ? 0.46 : 0.38))) + 'px';
+      lay.style.height = (phone ? 58 : 88) + 'px';
+      return lay;
+    },
+
+    danmaku(msg) {
+      if (!Chat.dmOn || !msg || !msg.text) return;
+      const lay = Chat.layer();
+      if (!lay) return;
+      if (lay.children.length > 14) lay.removeChild(lay.firstChild);
+      const el = document.createElement('div');
+      el.className = 'dm' + (msg.ai ? ' ai' : '');
+      el.innerHTML = '<b>' + U.esc(clean(msg.name || '').slice(0, 8)) + '</b>' + U.esc(clean(msg.text));
+      const lanes = window.innerWidth <= 760 ? 2 : 3;
+      el.style.top = ((Chat._lane++ % lanes) * 30) + 'px';
+      lay.appendChild(el);
+      const W = lay.clientWidth || 600;
+      const w = el.offsetWidth || 120;
+      const dur = Math.max(3800, Math.round((W + w) / SPEED * 1000));
+      try {
+        el.animate([{ transform: 'translateX(' + W + 'px)' }, { transform: 'translateX(' + (-w) + 'px)' }],
+          { duration: dur, easing: 'linear' });
+      } catch (e) {
+        el.style.left = '0px';
+      }
+      setTimeout(() => { if (el.isConnected) el.remove(); }, dur + 150);
+    },
+
+    /* ---------- 面板 ---------- */
+    panelHTML() {
+      return '<div class="chat-card">' +
+        '<div class="chat-head"><b>聊天</b>' +
+        '<span class="btns">' +
+        '<button class="chip" data-chat="dm">弹幕 ' + (Chat.dmOn ? '开' : '关') + '</button>' +
+        '<button class="chip" data-chat="ai">AI ' + (Chat.aiOn ? '开' : '关') + '</button>' +
+        '</span></div>' +
+        '<div class="chat-list"></div>' +
+        '<div class="chat-in"><input id="chat-text" maxlength="' + MAX_TEXT + '" placeholder="说一句，@AI 会接">' +
+        '<button class="btn sm primary" id="chat-send">发送</button></div>' +
+        '</div>';
+    },
+
+    mount(sel) {
+      const box = document.querySelector(sel);
+      if (!box || box.dataset.ready) { Chat.refresh(); return; }
+      box.dataset.ready = '1';
+      box.innerHTML = Chat.panelHTML();
+      const send = () => {
+        const inp = box.querySelector('#chat-text');
+        if (!inp) return;
+        if (Chat.say(inp.value)) inp.value = '';
+      };
+      box.querySelector('#chat-send').onclick = send;
+      const inp = box.querySelector('#chat-text');
+      inp.addEventListener('keydown', e => {
+        if (e.key === 'Enter') { e.preventDefault(); send(); }
+        e.stopPropagation();                                  // 别让牌桌快捷键吃掉输入
+      });
+      Array.prototype.forEach.call(box.querySelectorAll('[data-chat]'), b => {
+        b.onclick = () => {
+          if (b.dataset.chat === 'dm') { Chat.dmOn = !Chat.dmOn; LS.set('chat:dm', Chat.dmOn); }
+          else { Chat.aiOn = !Chat.aiOn; LS.set('chat:ai', Chat.aiOn); }
+          box.querySelector('[data-chat="dm"]').textContent = '弹幕 ' + (Chat.dmOn ? '开' : '关');
+          box.querySelector('[data-chat="ai"]').textContent = 'AI ' + (Chat.aiOn ? '开' : '关');
+        };
+      });
+      Chat.refresh();
+    },
+
+    /** 手机：聊天改成底部抽屉，用一个悬浮按钮开关；离开牌桌页把抽屉与按钮收掉 */
+    layout() {
+      const box = document.querySelector('#chat-panel');
+      let fab = document.querySelector('#chat-fab');
+      const tableRoute = /^#\/table\//.test(location.hash || '');
+      if (!box || !tableRoute) {
+        // 不在牌桌页：把挪到 body 上的抽屉和悬浮按钮收掉，别跟到大厅、联机页去
+        if (box && box.parentElement === document.body) box.remove();
+        if (fab) fab.remove();
+        return;
+      }
+      const phone = window.innerWidth <= 760;
+      if (phone) {
+        if (box.parentElement !== document.body) document.body.appendChild(box);
+        box.classList.add('sheet');
+      } else {
+        const pane = document.querySelector('#tbl-panels') || document.querySelector('#room-chat');
+        if (pane && box.parentElement !== pane) pane.appendChild(box);
+        box.classList.remove('sheet', 'on');
+      }
+      if (phone && !fab) {
+        fab = document.createElement('button');
+        fab.id = 'chat-fab'; fab.className = 'chat-fab'; fab.textContent = '聊天';
+        document.body.appendChild(fab);
+        const close = document.createElement('button');
+        close.className = 'chat-sheet-close'; close.textContent = '收起';
+        close.onclick = () => box.classList.remove('on');
+        box.appendChild(close);
+      }
+      if (fab) {                                   // 每次重排都重新绑到当前这张面板上
+        fab.onclick = () => { box.classList.toggle('on'); Chat.refresh(); };
+        fab.style.display = phone ? '' : 'none';
+      }
+    }
+  };
+
+  Chat.aiOn = LS.get('chat:ai', true) !== false;
+  Chat.dmOn = LS.get('chat:dm', true) !== false;
+
+  PK.Chat = Chat;
+  PK.ChatAI = AI;
+})();
+
+
 /* ===== trick.js ===== */
 /* =====================================================================
    吃墩类：红心大战 / 拱猪
@@ -5373,7 +5813,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
   const PLATFORM = {
     name: '牌桌',
     sub: '同事牌局平台',
-    version: '1.0.26'
+    version: '1.0.27'
   };
 
   function setTop(title, sub) {
@@ -5684,6 +6124,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
 
       '<h3 style="font-size:13.5px;margin:18px 0 7px;padding-left:9px;border-left:3px solid var(--gold2)">更新记录</h3>' +
       '<div style="font-size:12.5px;color:var(--ink2);line-height:1.95">' +
+      '<div><b>1.0.27</b> · 2026-12-30<br>加聊天、弹幕与本地 AI 接话：牌桌右侧信息列最上面是聊天卡片，房间页房卡下面也有同一张卡片，单机与联机都能用。说话按回车或「发送」，一条最多 80 字，进房后按房间码各自留档，重进还在。每条消息会在牌桌中央空白带飘一条弹幕，字号与轨道数随宽度自动收，弹幕不盖手牌、按钮，也不改牌桌布局；「弹幕 开/关」可以关掉。联机时房主是中转：客人的话发到房主，房主记一笔再广播给全桌，自己发的那条只显示一次。AI 是本地规则引擎，不联网也不调模型：问牌型大小按玩法给一句规则，问胜率用抽样粗算（德州对一名随机对手 120 次、炸金花同样），问怎么打按手牌给一句建议，问几点、问几个人、寒暄、抱怨手气各有短句，纯陈述不接话；别人的话要带 @AI 才接，房主端生成一次再随广播下发，不会各端各回一遍。手机上聊天改成底部抽屉，右下角「聊天」按钮开合。</div>' +
       '<div><b>1.0.26</b> · 2026-12-30<br>压掉出牌阶段的合成与重绘开销（鼠标拖影、光标发滞）：顶部标题条去掉毛玻璃（sticky 加模糊会随每次重绘重新算一遍整条背景）；发牌动画不再给每张牌常驻 will-change，牌多时不会挂着一堆合成层；底池筹码原来同一次下注会飞两把（出手处飞一次、重画时按底池差又飞一次），现在只在出手处飞一把，重画时不再重复；筹码飞行加兜底清理，标签页切走导致动画不结束时不会留下固定层；联机客人端与房主端收到与上次完全相同的视图不再整桌重建，读秒条秒数没变也不再写 DOM。</div>' +
       '<div><b>1.0.25</b> · 2026-12-30<br>取消结算后「查看」别人手牌：上一版除了牌背，还在别人那一列放了「查看」，谁都能把别人的弃牌、未摊牌翻开。现在没有这个入口，别人的牌只能等牌的主人自己点「示牌」才对全桌亮出；自己那一列的「示牌」保留，别人的列只剩牌背与「弃牌 / 未摊牌」。</div>' +
       '<div><b>1.0.24</b> · 2026-12-30<br>结算后不再把弃牌和没摊牌的牌翻开：以前一手结束，摊牌区把所有拿到牌的座位的手牌全亮出来，弃牌的也亮着。现在只有真摊牌（摊牌比大小）的人的牌是亮的，其余弃牌、没摊牌的只显示牌背加一句「弃牌 / 未摊牌」，牌型也不透出来。要露牌有两个口子：自己那一列有「示牌」，点了这一桌都能看到；别人那一列有「查看」，点了只对自己亮，其他人仍是牌背。炸金花同样处理：叫牌达上限亮牌比大小才亮牌，只剩一家收池时赢家的牌不亮、结算文案也不再写牌型。联机时每家只收到自己有权限看的牌，示牌与查看由房主那片牌桌落地后再推视图。新增看牌权限单测 274 项断言。</div>' +
@@ -5922,6 +6363,12 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
     const rp2 = document.querySelector('#room-panel');
     if (rp2) rp2.style.display = s ? '' : 'none';
     bindRoomPanel();
+    // 房间里的聊天框：进房后出现，按房间码留档
+    const rc = document.querySelector('#room-chat');
+    if (rc) {
+      rc.style.display = s ? '' : 'none';
+      if (s && PK.Chat) { PK.Chat.useRoom(s.room); PK.Chat.mount('#room-chat'); }
+    }
   }
 
   function bindRoomPanel() {
@@ -5978,6 +6425,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
     view.innerHTML =
       '<div class="net-status" id="net-status"></div>' +
       '<div id="room-panel" style="display:none"></div>' +
+      '<div id="room-chat" style="display:none"></div>' +
       '<div class="online-forms" id="online-forms">' +
       '<div class="panel">' +
       '<h4>开一间房</h4>' +
@@ -6142,6 +6590,8 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
       return;
     }
     const on = PK.Online.session;
+    // 手机端聊天抽屉会被挪到 body 上，重进牌桌页先把上一次留下的那个清掉，避免同 id 有两个
+    Array.prototype.forEach.call(document.querySelectorAll('body > #chat-panel'), n => n.remove());
     setTop(def.name, def.desc + (on ? ' · 联机房间 ' + on.room : ''));
     view.innerHTML = '<div class="tbl-page"><div id="table-host"></div>' +
       '<div class="tbl-side" id="tbl-side"><div class="bars" id="bars">' +
@@ -6151,7 +6601,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
       '<div class="rule-bar pace-bar" id="pace-bar"></div>' +
       '<div class="rule-bar turn-bar" id="turn-sec-bar"></div>' +
       '<div class="turn-strip" id="turn-strip"></div>' +
-      '</div><div class="tbl-panels" id="tbl-panels"></div></div></div>';
+      '</div><div class="tbl-panels" id="tbl-panels"><div id="chat-panel"></div></div></div>';
 
     if (on && on.mode === 'host') {
       const names = on.seatNames();
@@ -6177,6 +6627,12 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
     }
     renderRuleBar(gameId);
     renderNetBar();
+    // 聊天：单机与联机都有，联机时按房间码分开留档
+    if (PK.Chat) {
+      PK.Chat.useRoom(on ? on.room : null);
+      PK.Chat.mount('#chat-panel');
+      PK.Chat.layout();
+    }
   }
 
   /* ======================= 初始化 ======================= */
@@ -6205,12 +6661,18 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
       _destroy.call(Table);
     };
 
-    window.addEventListener('hashchange', () => Router.render());
+    window.addEventListener('hashchange', () => {
+      Router.render();
+      if (PK.Chat) PK.Chat.layout();     // 手机：离开牌桌页把聊天抽屉与悬浮按钮收掉
+    });
     // 转屏 / 改窗口大小：牌桌按新宽度重排（手牌叠距要重算）
     let _rt = 0;
     window.addEventListener('resize', () => {
       clearTimeout(_rt);
-      _rt = setTimeout(() => { if (Table.current) Table.current.render(); }, 120);
+      _rt = setTimeout(() => {
+        if (Table.current) Table.current.render();
+        if (PK.Chat) PK.Chat.layout();
+      }, 120);
     });
     if (!location.hash) location.hash = '#/home';
     Router.render();
