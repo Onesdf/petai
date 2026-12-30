@@ -55,7 +55,7 @@ a{color:var(--purple);text-decoration:none}
 .main{flex:1;min-width:0;display:flex;flex-direction:column}
 .top{
   height:56px;flex:0 0 56px;border-bottom:1px solid var(--line);display:flex;align-items:center;
-  gap:12px;padding:0 22px;position:sticky;top:0;background:rgba(255,255,255,.94);backdrop-filter:blur(6px);z-index:20;
+  gap:12px;padding:0 22px;position:sticky;top:0;background:#fff;z-index:20;
 }
 .top h1{font-size:15px;font-weight:600;letter-spacing:.2px}
 .top .sub{font-size:12px;color:var(--ink3)}
@@ -476,11 +476,11 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
   .flywrap{display:none}
 }
 
-/* 发牌动画：模拟人手发牌——从右上牌叠出手，先抬后落，落桌轻压回弹，逐张错峰 */
+/* 发牌动画：模拟人手发牌——从右上牌叠出手，先抬后落，落桌轻压回弹，逐张错峰
+   刻意不写 will-change：牌是一次性动画，常驻合成层会拖住合成器（鼠标残影/光标延迟） */
 .card.nw{
   animation:dealIn .62s cubic-bezier(.24,.68,.3,1) backwards;
   animation-delay:var(--d,0ms);
-  will-change:transform,opacity;
 }
 @keyframes dealIn{
   0%{opacity:0;transform:translate(86px,-44px) rotate(12deg) scale(.9)}
@@ -708,7 +708,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
       <a href="#/about" data-nav="about"><span class="dot"></span>关于平台</a>
     </nav>
     <div class="side-foot">
-      <span style="color:var(--ink3)">v1.0.25</span>
+      <span style="color:var(--ink3)">v1.0.26</span>
     </div>
   </aside>
   <div class="main">
@@ -1071,7 +1071,8 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
     const nm = (st.g.view(st._cdWho) || {}).name || '';
     const mine = st._cdWho === st.mySeat;
     el.className = 'turn-strip on' + (left <= 5 ? ' hot' : '');
-    el.textContent = (mine ? '轮到你' : '等 ' + nm + ' 出牌') + ' · 读秒 ' + left + ' 秒';
+    const txt = (mine ? '轮到你' : '等 ' + nm + ' 出牌') + ' · 读秒 ' + left + ' 秒';
+    if (el.textContent !== txt) el.textContent = txt;   // 秒数没变就不写，少一次样式重算
   }
   function tickClock() {
     const st = Table.current;
@@ -1161,7 +1162,10 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
         sync() {
           const v = g.view(st.mySeat);
           if (v.log) { st.log = v.log.concat(st.log).slice(0, 60); }
-          st.render();
+          // 视图没变就不重建整桌：联机推送有重复心跳，整桌重建会压满合成器（鼠标残影、光标延迟）
+          let sig = '';
+          try { sig = JSON.stringify(v) + '#' + st.sel.size; } catch (e) { sig = ''; }
+          if (!sig || sig !== st._sig) { st._sig = sig; st.render(); }
           armClock(st);                              // 轮到人（本地或联机远端）就开始读秒
           if (st.hooks.onSync) st.hooks.onSync(st);   // 联机：把各家视图推出去
         }
@@ -1209,7 +1213,10 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
           if (v.sb != null) st.g.state.SB = v.sb;
           if (v.bb != null) st.g.state.BB = v.bb;
         }
-        st.render(); armClock(st);
+        let sig = '';
+        try { sig = JSON.stringify([w && w.v, w && w.who, w && w.done, st.sel.size]); } catch (e) { sig = ''; }
+        if (!sig || sig !== st._sig) { st._sig = sig; st.render(); }
+        armClock(st);
       };
       Table.current = st;
       return st;
@@ -1381,6 +1388,8 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
         { transform: 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px) scale(.72)', opacity: .9 }
       ], { duration: 560, delay: i * 55, easing: 'cubic-bezier(.3,.7,.35,1)', fill: 'forwards' });
       an.onfinish = () => wrap.remove();
+      // 兜底：标签页切走时动画会暂停，onfinish 不触发，残留的固定层会拖慢合成器
+      setTimeout(() => { if (wrap.isConnected) wrap.remove(); }, i * 55 + 560 + 700);
     });
   }
 
@@ -1430,13 +1439,9 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
     const sp = host.querySelector('.side-panel');
     const pane = document.getElementById('tbl-panels');
     if (sp && pane) pane.appendChild(sp);
-    // 底池变大 = 刚有人下注，把筹码从那个座位飞到池子里
-    if (v && typeof v.pot === 'number') {
-      if (st._pot != null && v.pot > st._pot && v.lastSeat != null && !v.result) {
-        betFly(host, v.lastSeat, v.pot - st._pot);
-      }
-      st._pot = v.pot;
-    }
+    // 底池筹码飞行统一在「出手」处触发（Table.act / remoteAct / step），这里不再重复飞，
+    // 否则同一次下注会飞两把筹码，看着像重影
+    if (v && typeof v.pot === 'number') st._pot = v.pot;
   }
 
   /* ---------- 公共小部件 ---------- */
@@ -5368,7 +5373,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
   const PLATFORM = {
     name: '牌桌',
     sub: '同事牌局平台',
-    version: '1.0.25'
+    version: '1.0.26'
   };
 
   function setTop(title, sub) {
@@ -5679,6 +5684,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
 
       '<h3 style="font-size:13.5px;margin:18px 0 7px;padding-left:9px;border-left:3px solid var(--gold2)">更新记录</h3>' +
       '<div style="font-size:12.5px;color:var(--ink2);line-height:1.95">' +
+      '<div><b>1.0.26</b> · 2026-12-30<br>压掉出牌阶段的合成与重绘开销（鼠标拖影、光标发滞）：顶部标题条去掉毛玻璃（sticky 加模糊会随每次重绘重新算一遍整条背景）；发牌动画不再给每张牌常驻 will-change，牌多时不会挂着一堆合成层；底池筹码原来同一次下注会飞两把（出手处飞一次、重画时按底池差又飞一次），现在只在出手处飞一把，重画时不再重复；筹码飞行加兜底清理，标签页切走导致动画不结束时不会留下固定层；联机客人端与房主端收到与上次完全相同的视图不再整桌重建，读秒条秒数没变也不再写 DOM。</div>' +
       '<div><b>1.0.25</b> · 2026-12-30<br>取消结算后「查看」别人手牌：上一版除了牌背，还在别人那一列放了「查看」，谁都能把别人的弃牌、未摊牌翻开。现在没有这个入口，别人的牌只能等牌的主人自己点「示牌」才对全桌亮出；自己那一列的「示牌」保留，别人的列只剩牌背与「弃牌 / 未摊牌」。</div>' +
       '<div><b>1.0.24</b> · 2026-12-30<br>结算后不再把弃牌和没摊牌的牌翻开：以前一手结束，摊牌区把所有拿到牌的座位的手牌全亮出来，弃牌的也亮着。现在只有真摊牌（摊牌比大小）的人的牌是亮的，其余弃牌、没摊牌的只显示牌背加一句「弃牌 / 未摊牌」，牌型也不透出来。要露牌有两个口子：自己那一列有「示牌」，点了这一桌都能看到；别人那一列有「查看」，点了只对自己亮，其他人仍是牌背。炸金花同样处理：叫牌达上限亮牌比大小才亮牌，只剩一家收池时赢家的牌不亮、结算文案也不再写牌型。联机时每家只收到自己有权限看的牌，示牌与查看由房主那片牌桌落地后再推视图。新增看牌权限单测 274 项断言。</div>' +
       '<div><b>1.0.23</b> · 2026-12-29<br>修「出牌或操作后电脑端页面会往上跳」：以前牌桌页靠整页滚动，四条规则条占掉顶部三百多像素；手牌一多、轮到你那条一出现，整页高度就变，浏览器把滚动位置一收，视线里的牌桌就往上窜。现在桌面牌桌也锁在一屏里——顶部标题之下就是牌桌，整页不再滚动，牌桌左列撑满可用高度（空出的竖向空间由中央区域吸收），出牌、换轮次、手牌增减都只重画牌桌内部，页面不动。右侧原来空着的那条改成信息列：四条规则条（换庄、AI 强度、出牌节奏、读秒）和「轮到你 · 读秒」都移到这一列，下面接牌局信息、计分板、牌型大小，列内容超长时只在这一列里滚动。中等宽度（761–1080）自动改回单列：规则条在顶部、牌桌居中、信息栏排到牌桌下方，页面在这一档按列内滚动。手机端不变：规则条一行横滑、牌桌锁一屏、手牌与按钮贴底。</div>' +
