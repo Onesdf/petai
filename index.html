@@ -478,16 +478,17 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
   .flywrap{display:none}
 }
 
-/* 赢牌贺喜：只有赢家出声——座位卡金框弹一下、两圈金光扩散、金色碎片炸开、
-   中央大字浮出所得、底池筹码飞向赢家。全部一次性，结束即移除节点 */
+/* 赢牌贺喜：只有赢家出声。动画只用 transform / opacity（走合成，不逐帧重绘），
+   座位金框是静态描边、脉冲只做缩放，不用大范围 box-shadow 动画——那会在结算瞬间压满重绘 */
 .winburst{
   position:fixed;z-index:9100;pointer-events:none;transform:translate(-50%,-50%);
-  font-size:34px;font-weight:800;letter-spacing:.01em;color:#c8992b;
+  font-size:34px;font-weight:800;letter-spacing:.01em;color:#b07d16;
   font-variant-numeric:tabular-nums;white-space:nowrap;
-  text-shadow:0 2px 0 #fff,-1px -1px 0 #fff,1px -1px 0 #fff,-1px 1px 0 #fff,
-    0 0 20px rgba(203,161,53,.55),0 0 42px rgba(203,161,53,.28);
+  -webkit-text-stroke:1px #fff;paint-order:stroke fill;
+  text-shadow:0 2px 12px rgba(203,161,53,.5);
+  will-change:transform,opacity;
 }
-.winburst .wb-k{font-size:14.5px;font-weight:700;color:var(--ink);margin-right:8px;letter-spacing:.1em}
+.winburst .wb-k{font-size:14.5px;font-weight:700;color:var(--ink);margin-right:8px;letter-spacing:.1em;-webkit-text-stroke:0;text-shadow:none}
 .winburst.go{animation:winPop 1.6s cubic-bezier(.2,.8,.3,1) forwards}
 @keyframes winPop{
   0%{opacity:0;transform:translate(-50%,-34%) scale(.55)}
@@ -498,28 +499,39 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
 }
 .winring{
   position:fixed;z-index:9050;pointer-events:none;border:3px solid #dcb750;border-radius:50%;
-  transform:translate(-50%,-50%);
+  transform:translate(-50%,-50%);will-change:transform,opacity;
 }
 .winring.go{animation:ringPop .9s cubic-bezier(.15,.75,.3,1) forwards}
 @keyframes ringPop{
   0%{opacity:.95;transform:translate(-50%,-50%) scale(.3)}
   70%{opacity:.35}
-  100%{opacity:0;transform:translate(-50%,-50%) scale(2.8)}
+  100%{opacity:0;transform:translate(-50%,-50%) scale(2.6)}
 }
-.wspark{position:fixed;z-index:9050;pointer-events:none;width:9px;height:9px;background:#d9b64a;border-radius:2px}
+.wspark{
+  position:fixed;z-index:9050;pointer-events:none;width:8px;height:8px;
+  background:#d9b64a;border-radius:2px;will-change:transform,opacity;
+}
+/* 赢家所得角标：静态、挂 body（不随整桌重画丢失），不产生动画层 */
+.wintag{
+  position:fixed;z-index:9060;pointer-events:none;transform:translate(-50%,-50%);
+  padding:2px 8px;border-radius:6px;background:#d9b64a;color:#fff;
+  font-size:12.5px;font-weight:700;letter-spacing:.02em;
+  font-variant-numeric:tabular-nums;box-shadow:0 2px 6px rgba(150,115,30,.28);
+}
 .seat.win{
   border-color:#d9b64a;border-width:2px;
-  animation:seatWin 1.7s cubic-bezier(.2,.8,.3,1) 1;
+  outline:2px solid rgba(203,161,53,.34);outline-offset:1px;
+  transition:none;
+  animation:winPulse .95s cubic-bezier(.2,.8,.3,1) 2;
 }
-@keyframes seatWin{
-  0%{box-shadow:0 0 0 0 rgba(203,161,53,.65);transform:scale(1)}
-  16%{box-shadow:0 0 0 12px rgba(203,161,53,.2);transform:scale(1.06)}
-  48%{box-shadow:0 0 0 16px rgba(203,161,53,0);transform:scale(1.03)}
-  100%{box-shadow:0 0 0 3px rgba(203,161,53,.3);transform:scale(1)}
+@keyframes winPulse{
+  0%,100%{transform:scale(1)}
+  45%{transform:scale(1.045)}
 }
 @media (max-width:760px){
-  .winburst{font-size:26px}
+  .winburst{font-size:30px}
   .winburst .wb-k{font-size:12px;margin-right:6px}
+  .wintag{font-size:11.5px;padding:1px 7px}
 }
 @media (prefers-reduced-motion:reduce){
   .winburst,.seat.win,.winring{animation:none}
@@ -791,7 +803,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
       <a href="#/about" data-nav="about"><span class="dot"></span>关于平台</a>
     </nav>
     <div class="side-foot">
-      <span style="color:var(--ink3)">v1.0.29</span>
+      <span style="color:var(--ink3)">v1.0.30</span>
     </div>
   </aside>
   <div class="main">
@@ -1567,87 +1579,101 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
     };
     const w = winners[0];
     const el = seatEl(host, st, w);
-    const box = host.getBoundingClientRect();
-    if (!box.width) return;
-    const amount = gainOf(w);
-
-    // 赢家座位：金框弹一下（多人分池时每个赢家都标，只有第一位放扩散与浮字）
     st._fxWin = winners.slice();
+    // 赢家金框：只加 class（静态描边 + 轻缩放脉冲），不做大范围 box-shadow 动画
     winners.forEach(i => {
       const e = seatEl(host, st, i);
       if (!e) return;
       e.classList.add('win');
-      setTimeout(() => { if (e.isConnected) e.classList.remove('win'); }, 1750);
+      setTimeout(() => { if (e.isConnected) e.classList.remove('win'); }, 1900);
     });
-    if (el) {
-      const s = el.getBoundingClientRect();
-      const cx = s.left + s.width / 2, cy = s.top + s.height / 2;
-      // 两圈金光从座位卡扩散
-      for (let i = 0; i < 2; i++) {
-        const ring = document.createElement('div');
-        ring.className = 'winring';
-        const size = Math.max(s.width, s.height) * 0.62;
-        ring.style.width = size + 'px';
-        ring.style.height = size + 'px';
-        ring.style.left = cx + 'px';
-        ring.style.top = cy + 'px';
-        document.body.appendChild(ring);
-        setTimeout(() => ring.classList.add('go'), 40 + i * 150);
-        setTimeout(() => { if (ring.isConnected) ring.remove(); }, 40 + i * 150 + 950);
+    const amount = gainOf(w);
+    // 几何一次性读完：结算重排刚结束，这一轮读掉就不再逐个元素量
+    const box = host.getBoundingClientRect();
+    if (!box.width) return;
+    const sr = el ? el.getBoundingClientRect() : null;
+    const lbl = host.querySelector('.center .label');
+    const lr = lbl ? lbl.getBoundingClientRect() : null;
+    const cn = host.querySelector('.center');
+    const cr = cn ? cn.getBoundingClientRect() : null;
+
+    let bx = box.left + box.width / 2, by = box.top + box.height * 0.5;
+    if (sr) bx = sr.left + sr.width / 2;
+    // 纵向贴在「底池」那一行上方：字底刚好挨着底池行，不压座位卡、不压公共牌
+    if (lr && lr.height) by = lr.top - 18;
+    else if (cr && cr.height > 60) by = cr.top + cr.height * (window.innerWidth <= 760 ? 0.42 : 0.34);
+    else if (sr) by = (sr.top + sr.height / 2 < box.top + box.height / 2) ? (sr.bottom + 26) : (sr.top - 26);
+
+    // 动画统一推到下一帧创建、一次插入：不和结算面板那次重排抢同一帧，
+    // 也不会一个节点一次布局（之前逐个 append 会连做十几次布局，鼠标就顿）
+    requestAnimationFrame(() => {
+      if (!host.isConnected) return;
+      const frag = document.createDocumentFragment();
+      const rings = [], sparks = [];
+      if (sr) {
+        const cx = sr.left + sr.width / 2, cy = sr.top + sr.height / 2;
+        const size = Math.max(72, Math.min(112, sr.height * 2.2));
+        const nring = window.innerWidth <= 760 ? 1 : 2;
+        for (let i = 0; i < nring; i++) {
+          const ring = document.createElement('div');
+          ring.className = 'winring';
+          ring.style.width = size + 'px';
+          ring.style.height = size + 'px';
+          ring.style.left = cx + 'px';
+          ring.style.top = cy + 'px';
+          frag.appendChild(ring); rings.push(ring);
+        }
+        for (let i = 0; i < 8; i++) {
+          const sp = document.createElement('i');
+          sp.className = 'wspark';
+          sp.style.left = cx + 'px';
+          sp.style.top = cy + 'px';
+          frag.appendChild(sp); sparks.push(sp);
+        }
+        // 所得角标：静态、挂 body，整桌重画也不会丢
+        if (sr && amount > 0) {
+          const tag = document.createElement('b');
+          tag.className = 'wintag';
+          tag.textContent = '+' + U.num(amount);
+          tag.style.left = cx + 'px';
+          tag.style.top = (sr.top + 1) + 'px';
+          frag.appendChild(tag);
+          setTimeout(() => { if (tag.isConnected) tag.remove(); }, 1900);
+        }
       }
-      // 金色碎片炸开
-      for (let i = 0; i < 12; i++) {
-        const sp = document.createElement('i');
-        sp.className = 'wspark';
-        sp.style.left = cx + 'px';
-        sp.style.top = cy + 'px';
-        document.body.appendChild(sp);
-        const ang = (-90 + (i * 360 / 12) + (Math.random() * 18 - 9)) * Math.PI / 180;
-        const dist = 54 + Math.random() * 56;
+      const burst = document.createElement('div');
+      burst.className = 'winburst';
+      burst.innerHTML = amount > 0
+        ? '<span class="wb-k">赢得</span>' + U.num(amount)
+        : '<span class="wb-k">本手</span>赢';
+      burst.style.left = bx + 'px';
+      burst.style.top = by + 'px';
+      frag.appendChild(burst);
+      document.body.appendChild(frag);            // 一次插入，只触发一次布局
+
+      rings.forEach((ring, i) => {
+        setTimeout(() => ring.classList.add('go'), i * 160);
+        setTimeout(() => { if (ring.isConnected) ring.remove(); }, i * 160 + 980);
+      });
+      sparks.forEach((sp, i) => {
+        const ang = (-90 + i * (360 / 8) + (Math.random() * 20 - 10)) * Math.PI / 180;
+        const dist = 46 + Math.random() * 48;
         const dx = Math.cos(ang) * dist, dy = Math.sin(ang) * dist;
         const an = sp.animate([
           { transform: 'translate(-50%,-50%) scale(.5)', opacity: 0 },
-          { transform: 'translate(-50%,-50%) scale(1.25)', opacity: 1, offset: .2 },
+          { transform: 'translate(-50%,-50%) scale(1.2)', opacity: 1, offset: .2 },
           { transform: 'translate(calc(-50% + ' + dx.toFixed(0) + 'px),calc(-50% + ' + (dy + 12).toFixed(0) + 'px)) scale(.5)', opacity: 0 }
-        ], { duration: 620 + Math.random() * 220, delay: 40 + i * 12, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'forwards' });
+        ], { duration: 560 + Math.random() * 160, delay: i * 14, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'forwards' });
         an.onfinish = () => sp.remove();
-        setTimeout(() => { if (sp.isConnected) sp.remove(); }, 1400);
+        setTimeout(() => { if (sp.isConnected) sp.remove(); }, 1200);
+      });
+      requestAnimationFrame(() => burst.classList.add('go'));
+      setTimeout(() => { if (burst.isConnected) burst.remove(); }, 1800);
+      // 筹码错开 240ms 再飞，别和字、环、屑挤在同一帧起跑
+      if (el && lbl && amount > 0) {
+        setTimeout(() => { if (el.isConnected) flyChips(lbl, el, Math.min(amount, 2000)); }, 240);
       }
-    }
-
-    // 中央大字：赢得多少
-    const burst = document.createElement('div');
-    burst.className = 'winburst';
-    burst.innerHTML = amount > 0
-      ? '<span class="wb-k">赢得</span>' + U.num(amount)
-      : '<span class="wb-k">本手</span>赢';
-    // 浮字横向贴着赢家座位卡，纵向落在中央区顶端那片空白：不压公共牌、不压消息，
-    // 手机上也不会踩到下一行座位卡
-    let bx = box.left + box.width / 2, by = box.top + box.height * 0.5;
-    if (el) {
-      const s = el.getBoundingClientRect();
-      bx = s.left + s.width / 2;
-    }
-    const center = host.querySelector('.center');
-    const cr = center ? center.getBoundingClientRect() : null;
-    // 纵向贴住「底池」那一行的上方：桌面与手机上都不会压座位卡、底池与消息
-    const lbl = host.querySelector('.center .label');
-    const lr = lbl ? lbl.getBoundingClientRect() : null;
-    if (lr && lr.height) by = lr.top - 26;
-    else if (cr && cr.height > 60) by = cr.top + cr.height * (window.innerWidth <= 760 ? 0.42 : 0.34);
-    else if (el) {
-      const s = el.getBoundingClientRect();
-      by = (s.top + s.height / 2 < box.top + box.height / 2) ? (s.bottom + 26) : (s.top - 26);
-    }
-    burst.style.left = bx + 'px';
-    burst.style.top = by + 'px';
-    document.body.appendChild(burst);
-    requestAnimationFrame(() => burst.classList.add('go'));
-    setTimeout(() => { if (burst.isConnected) burst.remove(); }, 1800);
-
-    // 底池筹码飞向赢家
-    const from = host.querySelector('.center .label') || host.querySelector('.center');
-    if (el && from && amount > 0) flyChips(from, el, Math.min(amount, 2000));
+    });
   }
 
   function seatHTML(s) {
@@ -6235,7 +6261,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
   const PLATFORM = {
     name: '牌桌',
     sub: '同事牌局平台',
-    version: '1.0.29'
+    version: '1.0.30'
   };
 
   function setTop(title, sub) {
@@ -6546,6 +6572,7 @@ html.tbl-mode .felt{min-height:0;flex:1;overflow-y:auto}
 
       '<h3 style="font-size:13.5px;margin:18px 0 7px;padding-left:9px;border-left:3px solid var(--gold2)">更新记录</h3>' +
       '<div style="font-size:12.5px;color:var(--ink2);line-height:1.95">' +
+      '<div><b>1.0.30</b> · 2026-12-31<br>结算贺喜不再拖累鼠标。上一版的金框用的是大范围阴影关键帧，每一帧都要重绘整张座位卡周围；中央大字叠了六层文字阴影；十二片金屑、两圈光环、浮字、五枚筹码是在同一帧里逐个插进页面的，每插一个就重新排一次版面，加上结算面板本身那一次重排，正好卡在结算弹出来那一瞬间，鼠标就发滞、拖影。现在全部动画只走位移与透明度（浏览器合成层处理，不逐帧重绘）：座位卡金框改成静态描边加轻微缩放脉冲，字影减为一层、白边靠描边实现，金屑减到八片且与光环、浮字、筹码先拼成一块再一次插入，筹码错开 240 毫秒再飞，几何尺寸整场只量一次。同时把庆祝做厚：赢家卡顶边加「+数量」金色角标（静态，不占动画），手机端中央大字从 26px 加到 30px，光环尺寸随座位卡高度自适应（手机只放一圈，免得盖满整屏），金框脉冲走两下。系统开了减少动效时只留静态金框。</div>' +
       '<div><b>1.0.29</b> · 2026-12-30<br>贺喜只给真赢家，并放大。上一版按「谁分多」猜赢家，四种玩法会错：红心按失分算，吃满红心的人被当成赢家；十三水与掼蛋的分按队伍记（甲乙 / 丙丁），用座位号取分数会把输的那一方标成赢家；牛牛与黑杰克只写赔付明细，遇到庄家爆牌或全员赔钱也会标错。现在按各玩法自己的赢家口径来：德州与炸金花认「底池归谁」，斗地主认「地主胜 / 农民胜（点名的那几位）」，跑得快、大老二、掼蛋、十三水认「谁先出完」，红心认「吃红心最少」，牛牛与黑杰克只认本手正分且要真赢钱；判不出来就不放动画，绝不误标。视觉加了三层：赢家座位卡金框弹起并向外扩散两圈金色光环，十二片金色碎屑从座位炸开，牌桌中央放大到 34px（手机 26px）的「赢得 数量」带白描边与金光浮起淡出，底池筹码同时飞向赢家；全程一次性、放完即移除，系统开了减少动效时只留静态金框。新增 18 条贺喜判定单测。</div>' +
       '<div><b>1.0.28</b> · 2026-12-30<br>聊天里的说话人改成牌桌上真正在打的那几个电脑座位，不再是旁边一个陪聊机器人。电脑每次出手按自己的动作说一句打算——弃牌说这手不跟、跟注说跟到多少、加注说提注压一压、全下说梭了、出牌说先走小的、要不起说过，句子会带上真实注额与手上剩几张；一手结束按输赢给反应，赢的说运气好、险胜手都在抖，输的说这手不该跟、下把再来，自己没赢也会夸一句对家牌硬。每类动作各有一组十来句模板加槽位，全局记最近说过的九句、同一座位隔十五秒、整桌隔六秒，不会同一句话连着刷；一手最多两句。人说话时偶尔有电脑接一句（寒暄、聊手气一类），带 @ 问牌才由规则助手回答，平时不再主动插话。联机仍只在房主端生成一次再随聊天广播下发，客人端不会各说一遍。读秒条改成常驻：以前轮到人时出现、电脑出手时整条消失，信息列的高度跟着跳，牌桌和下面的卡片都跟着挪；现在框一直在、高度固定，只在「轮到你 · 读秒 N 秒」「等 某座位 出牌 · 读秒 N 秒」「电脑出手 · 不读秒」之间换字，页面不再被推来推去。新增赢牌贺喜：一手结算时赢家座位走一圈金光，牌桌中央浮出「赢得 数量」并淡出，底池筹码飞向赢家座位，全部是一次性动画，放完即移除，不做常驻合成层；系统开了减少动效时自动不放。</div>' +
       '<div><b>1.0.27</b> · 2026-12-30<br>加聊天、弹幕与本地 AI 接话：牌桌右侧信息列最上面是聊天卡片，房间页房卡下面也有同一张卡片，单机与联机都能用。说话按回车或「发送」，一条最多 80 字，进房后按房间码各自留档，重进还在。每条消息会在牌桌中央空白带飘一条弹幕，字号与轨道数随宽度自动收，弹幕不盖手牌、按钮，也不改牌桌布局；「弹幕 开/关」可以关掉。联机时房主是中转：客人的话发到房主，房主记一笔再广播给全桌，自己发的那条只显示一次。AI 是本地规则引擎，不联网也不调模型：问牌型大小按玩法给一句规则，问胜率用抽样粗算（德州对一名随机对手 120 次、炸金花同样），问怎么打按手牌给一句建议，问几点、问几个人、寒暄、抱怨手气各有短句，纯陈述不接话；别人的话要带 @AI 才接，房主端生成一次再随广播下发，不会各端各回一遍。手机上聊天改成底部抽屉，右下角「聊天」按钮开合。</div>' +
